@@ -81,7 +81,9 @@ async function pickCover(preferred, others, taken) {
 }
 
 function cleanTitle(title, siteName) {
-  const clean = (title || "").replace(/\s+/g, " ").replace(/^\s*(work|projects?|cases?|projekte?):\s+/i, "").trim();
+  let clean = (title || "").replace(/\s+/g, " ").replace(/^\s*(work|projects?|cases?|projekte?):\s+/i, "").trim();
+  const tail = clean.lastIndexOf(" - ");
+  if (tail > 0 && siteName && clean.slice(tail).toLowerCase().includes(siteName.toLowerCase())) clean = clean.slice(0, tail);
   const parts = clean.split(/\s+[|–—·]\s+/);
   if (parts.length < 2) return clean;
   const isSite = (part) => siteName && part.toLowerCase().includes(siteName.toLowerCase());
@@ -134,7 +136,7 @@ export async function enrich(entry, taken = new Set()) {
 
   if (!cover) {
     const shot = await screenshot(entry.url).catch((error) => {
-      throw new Error(`no image: ${pageError?.message ?? error.message}`);
+      throw Object.assign(new Error(`no image: ${pageError?.message ?? error.message}`), { unreachable: Boolean(pageError?.unreachable) });
     });
     cover = { shot: shot.data, width: shot.width, height: shot.height };
   }

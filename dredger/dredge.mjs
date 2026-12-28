@@ -16,7 +16,7 @@ const KEEP_MIN = 5; // … but the newest five of each source always stay
 const FIRST_RUN = 3; // items taken from a source that was just added
 const PER_RUN = 8; // new items per source and run
 const MAX_TRIES = 3;
-const RULES = 2; // raise it when covers or texts are picked differently: the feed is then rebuilt
+const RULES = 3; // raise it when covers or texts are picked differently: the feed is then rebuilt
 const now = Date.now();
 
 const readJson = async (path, fallback) => {
@@ -96,6 +96,7 @@ async function run(source) {
         delete state.tries[key(entry.url)];
       } catch (error) {
         failures.push(`${entry.url}: ${error.message}`);
+        if (error.unreachable) continue; // an outage, try again next time
         const tries = (state.tries[key(entry.url)] = (state.tries[key(entry.url)] ?? 0) + 1);
         if (tries >= MAX_TRIES) {
           seen.add(key(entry.url));
