@@ -53,7 +53,17 @@
     .slice(0, 8)
     .map((g) => ({ prefix: g.prefix, count: g.count, samples: g.links.slice(0, 3).map((l) => l.text || l.url) }));
 
+  const data = [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) => s.textContent).join("\n");
+  const inData = (name) => data.match(new RegExp(`"${name}"\\s*:\\s*"([^"]+)"`))?.[1];
+  const valid = (value) => (value && !Number.isNaN(Date.parse(value)) ? new Date(value).toISOString() : null);
+  const published = valid(meta("article:published_time", "date") || inData("datePublished") || document.querySelector("time[datetime]")?.dateTime);
+  // Without an answer from the server, lastModified is simply the current time.
+  const served = Date.now() - Date.parse(document.lastModified) > 86_400_000 ? document.lastModified : null;
+  const updated = valid(meta("article:modified_time", "og:updated_time") || inData("dateModified") || served);
+
   return {
+    date: published ?? updated,
+    dateKind: published ? "published" : updated ? "updated" : null,
     url: absolute(document.querySelector('link[rel="canonical"]')?.href || "x:") || location.href,
     pageUrl: location.href.split("#")[0],
     title: (meta("og:title") || document.title).replace(/\s+/g, " ").trim(),

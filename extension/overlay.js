@@ -141,6 +141,8 @@ async function salvage() {
       width: image.width,
       height: image.height,
       hauls: [...new Set([...(old?.hauls ?? []), ...ids])],
+      date: (job.item ?? page).date ?? old?.date ?? null,
+      dateKind: (job.item ?? page).dateKind ?? old?.dateKind ?? null,
       savedAt: old?.savedAt ?? new Date().toISOString(),
     };
     data.items = [item, ...data.items.filter((i) => i !== old)];

@@ -2,6 +2,7 @@
 import * as cheerio from "cheerio";
 import sharp from "sharp";
 import "../extension/links.js";
+import { iso, sitemapDates } from "./find.mjs";
 import { getImage, getText } from "./net.mjs";
 import { screenshot } from "./browser.mjs";
 
@@ -58,11 +59,12 @@ function bodyImages($, base) {
 
 // Loads the image and accepts it only if it is big enough and not a strip.
 async function probe(url, minWidth) {
-  const { width, height, pages, pageHeight, format } = await sharp(await getImage(url)).metadata();
+  const { data, modified } = await getImage(url);
+  const { width, height, pages, pageHeight, format } = await sharp(data).metadata();
   const h = pages > 1 ? pageHeight ?? height : height;
   const ratio = width / h;
   if (format === "svg" || width < minWidth || ratio > 3 || ratio < 1 / 3) return null;
-  return { image: url, width, height: h };
+  return { image: url, width, height: h, uploaded: iso(modified) };
 }
 
 // taken: images that other entries of the source already use, such as the photo of an author.
@@ -91,17 +93,31 @@ function cleanTitle(title, siteName, domain) {
   return kept.length && kept.length < parts.length ? kept.join(" – ") : parts.length === 2 ? parts[0] : clean;
 }
 
-function publishedAt($) {
-  const value =
-    $('meta[property="article:published_time"]').attr("content") ||
-    $("script[type='application/ld+json']").text().match(/"datePublished"\s*:\s*"([^"]+)"/)?.[1] ||
-    $("time[datetime]").first().attr("datetime");
-  const time = Date.parse(value);
-  return Number.isNaN(time) ? null : new Date(time).toISOString();
+// Looks for the date of a page, from the most to the least certain place.
+async function pageDate($, page) {
+  const meta = (...names) => names.map((n) => $(`meta[property="${n}"],meta[name="${n}"],meta[itemprop="${n}"]`).first().attr("content")).find(Boolean);
+  const data = $("script[type='application/ld+json']").text();
+  const inData = (name) => data.match(new RegExp(`"${name}"\\s*:\\s*"([^"]+)"`))?.[1];
+  const award = /(^|\.)awwwards\.com$/.test(new URL(page.url).hostname) &&
+    $("body").text().match(/Site of the Day\s*[-–]\s*([A-Z][a-z]+ \d{1,2}, \d{4})/)?.[1];
+
+  const published = [award && `${award} UTC`, meta("article:published_time", "datePublished", "date", "dcterms.created"), inData("datePublished"), $("time[datetime]").first().attr("datetime")];
+  const updated = [
+    meta("article:modified_time", "og:updated_time", "dateModified", "last-modified", "dcterms.modified"),
+    inData("dateModified"),
+    (await sitemapDates(page.url)).get(page.url.split(/[?#]/)[0].replace(/\/$/, "")),
+    // Pages built on request always claim to be brand new.
+    Date.now() - Date.parse(page.modified) > 86_400_000 && page.modified,
+  ];
+  for (const [kind, values] of [["published", published], ["updated", updated]]) {
+    const date = values.map((v) => v && iso(v)).find((d) => d && Date.parse(d) <= Date.now() + 86_400_000);
+    if (date) return { date, dateKind: kind };
+  }
+  return null;
 }
 
 export async function enrich(entry, taken = new Set()) {
-  const done = { title: entry.title, text: entry.text, date: entry.date ?? null };
+  const done = { title: entry.title, text: entry.text, date: entry.date ?? null, dateKind: entry.date ? "published" : null };
   let cover = entry.image ? await pickCover([entry.image], [], taken) : null;
   // Some sites turn servers away but show the image from their feed to every visitor.
   if (!cover && entry.image && entry.title && !taken.has(entry.image)) {
@@ -110,7 +126,7 @@ export async function enrich(entry, taken = new Set()) {
   }
 
   let pageError = null;
-  if (!cover || !done.title || !done.text) {
+  if (!cover || !done.title || !done.text || !done.date) {
     try {
       const page = await getText(entry.url);
       const $ = cheerio.load(page.text);
@@ -120,7 +136,7 @@ export async function enrich(entry, taken = new Set()) {
       if (!entry.date) done.title = pageTitle || done.title;
       done.title ||= pageTitle;
       done.text ||= $('meta[property="og:description"]').attr("content") || $('meta[name="description"]').attr("content") || "";
-      done.date ??= publishedAt($);
+      if (!done.date) Object.assign(done, await pageDate($, page));
       if (!cover) {
         const own = metaImage($, page.url);
         const generic = own ? await siteImage(page.url) : null;
@@ -141,6 +157,8 @@ export async function enrich(entry, taken = new Set()) {
     });
     cover = { shot: shot.data, width: shot.width, height: shot.height };
   }
+  const { uploaded, ...image } = cover;
+  if (!done.date && uploaded) Object.assign(done, { date: uploaded, dateKind: "uploaded" });
   if (!done.title) throw new Error("no title");
-  return { ...done, title: shorten(done.title, 140), text: shorten(done.text), ...cover };
+  return { ...done, title: shorten(done.title, 140), text: shorten(done.text), ...image };
 }

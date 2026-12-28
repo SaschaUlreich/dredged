@@ -43,11 +43,11 @@ export async function getText(url) {
   await assertAllowed(url);
   const res = await request(url, "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return { text: await res.text(), url: res.url, type: res.headers.get("content-type") || "" };
+  return { text: await res.text(), url: res.url, modified: res.headers.get("last-modified") };
 }
 
 export async function getImage(url) {
   const res = await request(url, "image/avif,image/webp,image/*,*/*;q=0.8");
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return Buffer.from(await res.arrayBuffer());
+  return { data: Buffer.from(await res.arrayBuffer()), modified: res.headers.get("last-modified") };
 }

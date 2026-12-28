@@ -17,7 +17,7 @@ const FIRST_RUN = 3; // items taken from a source that was just added
 const PER_RUN = 8; // new items per source and run
 const MAX_TRIES = 3;
 const LOG_LENGTH = 80; // about ten days of runs
-const RULES = 4; // raise it when covers or texts are picked differently: the feed is then rebuilt
+const RULES = 5; // raise it when covers or texts are picked differently: the feed is then rebuilt
 const now = Date.now();
 
 const readJson = async (path, fallback) => {

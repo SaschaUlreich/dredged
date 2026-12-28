@@ -24,7 +24,7 @@ export function plain(html) {
   return $("#x").text().replace(/\s+/g, " ").trim();
 }
 
-function iso(value) {
+export function iso(value) {
   const time = Date.parse(value);
   return Number.isNaN(time) ? null : new Date(time).toISOString();
 }
@@ -96,6 +96,23 @@ async function readSitemap(address, depth = 0) {
     return parts.flat();
   }
   return list(doc.urlset?.url).map((u) => ({ href: str(u.loc), date: iso(str(u.lastmod)) }));
+}
+
+// Last change of every page the sitemaps of a site list. Sitemaps that carry the
+// same time everywhere only tell when they were built, so they are ignored.
+const changes = new Map();
+export function sitemapDates(url) {
+  const { origin } = new URL(url);
+  if (!changes.has(origin)) {
+    changes.set(origin, (async () => {
+      const listed = (await robotsFor(url)).getSitemaps();
+      const parts = await Promise.all((listed.length ? listed : [`${origin}/sitemap.xml`]).slice(0, 5).map((s) => readSitemap(s).catch(() => [])));
+      const pages = parts.flat().filter((p) => p.date);
+      const distinct = new Set(pages.map((p) => p.date)).size;
+      return new Map(distinct > 1 || pages.length < 3 ? pages.map((p) => [normalize(p.href, origin)?.href.replace(/\/$/, ""), p.date]) : []);
+    })().catch(() => new Map()));
+  }
+  return changes.get(origin);
 }
 
 async function fromSitemap(source) {

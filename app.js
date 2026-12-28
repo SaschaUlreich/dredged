@@ -101,11 +101,12 @@ function sinks(item) {
   return days <= 3 ? `sinks in ${days} ${days === 1 ? "day" : "days"}` : "";
 }
 
-// Published if the source says so, otherwise the moment it was found or saved.
+// The date of the page itself, never of the pull. Unknown dates stay empty.
+const VERBS = { published: "Published", updated: "Last updated", uploaded: "Image uploaded" };
 function stamp(item) {
-  const [verb, value] = item.savedAt ? ["Saved", item.savedAt] : item.date ? ["Published", item.date] : ["Found", item.foundAt];
-  const date = new Date(value);
+  const date = new Date(item.date ?? NaN);
   if (Number.isNaN(date.getTime())) return null;
+  const verb = VERBS[item.dateKind] ?? "Published";
   const hours = Math.max(0, (Date.now() - date) / 3_600_000);
   const sameYear = date.getFullYear() === new Date().getFullYear();
   const text =
@@ -129,7 +130,7 @@ function open(item) {
   $("detail-salvage").hidden = !item.from || !document.documentElement.dataset.dredged;
   $("detail-salvage").onclick = () => {
     $("detail").close();
-    const detail = { url: item.url, title: item.title, text: item.text, image: new URL(item.image, location.href).href };
+    const detail = { url: item.url, title: item.title, text: item.text, date: item.date, dateKind: item.dateKind, image: new URL(item.image, location.href).href };
     document.dispatchEvent(new CustomEvent("dredged:salvage", { detail: JSON.stringify(detail) }));
   };
   $("detail").showModal();
