@@ -52,7 +52,7 @@ async function add(entry, source, time) {
     if (!existing.sources.includes(source.id)) existing.sources.push(source.id);
     return existing;
   }
-  const { shot, ...details } = await enrich(entry);
+  const { shot, ...details } = await enrich(entry, new Set([...items.values()].filter((i) => i.sources.includes(source.id)).map((i) => i.image)));
   if (shot) {
     details.image = `shots/${id}.webp`;
     await writeFile(join(OUT, details.image), shot);

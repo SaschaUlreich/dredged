@@ -7,7 +7,7 @@ import { screenshot } from "./browser.mjs";
 
 const { normalize } = globalThis.DredgedLinks;
 const TEXT_LIMIT = 280;
-const NOT_A_COVER = /logo|icon|avatar|badge|sprite|placeholder|pixel|spinner|favicon/i;
+const NOT_A_COVER = /logo|icon|avatar|badge|sprite|placeholder|pixel|spinner|author|portrait|\/team\//i;
 const siteImages = new Map();
 
 export function shorten(text, limit = TEXT_LIMIT) {
@@ -65,8 +65,9 @@ async function probe(url, minWidth) {
   return { image: url, width, height: h };
 }
 
-async function pickCover(preferred, others) {
-  const tried = new Set();
+// taken: images that other entries of the source already use, such as the photo of an author.
+async function pickCover(preferred, others, taken) {
+  const tried = new Set([...taken].map(sameImage));
   let budget = 8;
   for (const [urls, minWidth] of [[preferred, 400], [others, 600]]) {
     for (const url of urls) {
@@ -80,7 +81,7 @@ async function pickCover(preferred, others) {
 }
 
 function cleanTitle(title, siteName) {
-  const clean = (title || "").replace(/\s+/g, " ").trim();
+  const clean = (title || "").replace(/\s+/g, " ").replace(/^\s*(work|projects?|cases?|projekte?):\s+/i, "").trim();
   const parts = clean.split(/\s+[|–—·]\s+/);
   if (parts.length < 2) return clean;
   const isSite = (part) => siteName && part.toLowerCase().includes(siteName.toLowerCase());
@@ -97,9 +98,14 @@ function publishedAt($) {
   return Number.isNaN(time) ? null : new Date(time).toISOString();
 }
 
-export async function enrich(entry) {
+export async function enrich(entry, taken = new Set()) {
   const done = { title: entry.title, text: entry.text, date: entry.date ?? null };
-  let cover = entry.image ? await pickCover([entry.image], []) : null;
+  let cover = entry.image ? await pickCover([entry.image], [], taken) : null;
+  // Some sites turn servers away but show the image from their feed to every visitor.
+  if (!cover && entry.image && entry.title && !taken.has(entry.image)) {
+    const blocked = await getImage(entry.image).then(() => false, (error) => error.unreachable || /HTTP (401|403|429)/.test(error.message));
+    if (blocked) cover = { image: entry.image, width: 4, height: 3 };
+  }
 
   let pageError = null;
   if (!cover || !done.title || !done.text) {
@@ -116,7 +122,7 @@ export async function enrich(entry) {
         const own = metaImage($, page.url);
         const generic = own ? await siteImage(page.url) : null;
         const preferred = own && (!generic || sameImage(own) !== sameImage(generic)) ? [own] : [];
-        cover = await pickCover(preferred, bodyImages($, page.url));
+        cover = await pickCover(preferred, bodyImages($, page.url), taken);
       }
       if (!done.text) {
         done.text = $("main p,article p,p").toArray().map((p) => $(p).text().replace(/\s+/g, " ").trim()).find((t) => t.length > 60) || "";

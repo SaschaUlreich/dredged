@@ -6,11 +6,16 @@ const TIMEOUT = 25_000;
 const robots = new Map();
 
 async function request(url, accept) {
-  return fetch(url, {
-    headers: { "user-agent": USER_AGENT, accept, "accept-language": "en,de;q=0.8" },
-    signal: AbortSignal.timeout(TIMEOUT),
-    redirect: "follow",
-  });
+  try {
+    return await fetch(url, {
+      headers: { "user-agent": USER_AGENT, accept, "accept-language": "en,de;q=0.8" },
+      signal: AbortSignal.timeout(TIMEOUT),
+      redirect: "follow",
+    });
+  } catch (error) {
+    const reason = error.name === "TimeoutError" ? "no answer" : error.cause?.code || error.cause?.message || error.message;
+    throw Object.assign(new Error(`${new URL(url).hostname} unreachable (${reason})`), { unreachable: true });
+  }
 }
 
 export async function robotsFor(url) {
