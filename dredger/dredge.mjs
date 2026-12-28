@@ -16,6 +16,7 @@ const KEEP_MIN = 5; // … but the newest five of each source always stay
 const FIRST_RUN = 3; // items taken from a source that was just added
 const PER_RUN = 8; // new items per source and run
 const MAX_TRIES = 3;
+const RULES = 2; // raise it when covers or texts are picked differently: the feed is then rebuilt
 const now = Date.now();
 
 const readJson = async (path, fallback) => {
@@ -31,8 +32,10 @@ const key = (url) => url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
 const idOf = (url) => createHash("sha1").update(key(url)).digest("hex").slice(0, 12);
 
 const { packages } = JSON.parse(await readFile(SOURCES, "utf8"));
-const previous = await readJson(join(OUT, "feed.json"), { items: [] });
-const state = await readJson(join(OUT, "state.json"), { seen: {}, tries: {} });
+const stored = await readJson(join(OUT, "state.json"), {});
+const current = stored.rules === RULES;
+const previous = current ? await readJson(join(OUT, "feed.json"), { items: [] }) : { items: [] };
+const state = current ? stored : { rules: RULES, seen: {}, tries: {} };
 await mkdir(join(OUT, "shots"), { recursive: true });
 
 const sources = packages.flatMap((pack) => pack.sources.map((source) => ({ ...source, package: pack.id })));
