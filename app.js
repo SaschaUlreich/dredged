@@ -101,6 +101,21 @@ function sinks(item) {
   return days <= 3 ? `sinks in ${days} ${days === 1 ? "day" : "days"}` : "";
 }
 
+// Published if the source says so, otherwise the moment it was found or saved.
+function stamp(item) {
+  const [verb, value] = item.savedAt ? ["Saved", item.savedAt] : item.date ? ["Published", item.date] : ["Found", item.foundAt];
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const hours = Math.max(0, (Date.now() - date) / 3_600_000);
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  const text =
+    hours < 1 ? `${Math.max(1, Math.round(hours * 60))} min`
+    : hours < 24 ? `${Math.floor(hours)} h`
+    : hours < 24 * 7 ? `${Math.floor(hours / 24)} d`
+    : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
+  return el("time", { dateTime: date.toISOString(), title: `${verb} ${date.toLocaleString("de-AT", { dateStyle: "medium", timeStyle: "short" })}`, textContent: text });
+}
+
 const describe = (item) =>
   [item.isNew && "New", item.from ? item.from.name : item.site, item.from && savedUrls.has(key(item.url)) ? "salvaged" : item.from && sinks(item)].filter(Boolean).join(" · ");
 
@@ -108,7 +123,7 @@ function open(item) {
   $("detail-image").src = item.image;
   $("detail-title").textContent = item.title;
   $("detail-text").textContent = item.text;
-  $("detail-meta").textContent = describe(item);
+  $("detail-meta").replaceChildren(el("span", { textContent: describe(item) }), stamp(item) ?? "");
   $("detail-link").href = web(item.url);
   // The plugin announces itself on the page.
   $("detail-salvage").hidden = !item.from || !document.documentElement.dataset.dredged;
@@ -131,7 +146,7 @@ function card(item) {
   const node = el("button", { type: "button", className: "card", onclick: () => open(item) },
     frame,
     el("span", { className: "title", textContent: item.title }),
-    el("span", { className: "meta", textContent: describe(item) }),
+    el("span", { className: "meta" }, el("span", { textContent: describe(item) }), stamp(item)),
   );
   image.onerror = () => {
     items = items.filter((i) => i !== item);

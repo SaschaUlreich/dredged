@@ -42,4 +42,6 @@ node dredger/dredge.mjs
 npx serve .
 ```
 
+After changing `app.js` or `style.css`, run `node stamp-assets.mjs` before committing. Otherwise browsers mix old and new files for a few minutes.
+
 Font: Host Grotesk, SIL Open Font License.
