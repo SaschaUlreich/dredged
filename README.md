@@ -1,0 +1,42 @@
+# Dredged
+
+Good things from the bottom of the internet. A personal, image-first feed without AI.
+
+| Part | Where | What it does |
+|---|---|---|
+| Feed page | `index.html`, `app.js`, `style.css` | Shows feed, hauls and sources, hosted on GitHub Pages |
+| Dredger | `dredger/`, `.github/workflows/dredge.yml` | Visits all sources every three hours and writes the `feed` branch |
+| Plugin | `extension/` | Saves single finds into hauls and adds sites as sources |
+| Data | `data/` | `sources.json`, `hauls.json` and the saved images (max. 50 KB each) |
+
+## Rules of the feed
+
+- A new source brings its newest three entries. After that, every new link becomes an item.
+- Items sink after ten days. The newest five of each source always stay.
+- Every item has an image: from the feed, from the page, or a screenshot.
+- `robots.txt` is respected.
+
+## A source in `data/sources.json`
+
+| Field | Meaning |
+|---|---|
+| `type` | `feed` (RSS/Atom), `page` (links on this page), `site` (feed, sitemap or homepage links) |
+| `match` | For `page`: only links directly below this path, e.g. `/work/` |
+| `weight` | 1 to 5, overrides the weight of the package |
+| `pin` | How many of the newest entries always stay on top |
+
+## Install the plugin
+
+1. Download the repository as ZIP and unpack it.
+2. Open `chrome://extensions`, switch on developer mode, choose **Load unpacked** and pick the `extension` folder.
+3. Open the plugin options and connect the repository with a fine-grained GitHub token (only this repository, permission "Contents: Read and write").
+
+## Run it locally
+
+```
+npm ci --prefix dredger
+node dredger/dredge.mjs
+npx serve .
+```
+
+Font: Host Grotesk, SIL Open Font License.

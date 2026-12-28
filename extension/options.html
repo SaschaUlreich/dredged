@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Connect Dredged</title>
+    <link rel="stylesheet" href="ui.css" />
+    <script type="module" src="options.js"></script>
+  </head>
+  <body>
+    <main class="options">
+      <h1>Connect your repository</h1>
+      <p>Dredged saves finds and sources straight into your GitHub repository. The token stays in this browser.</p>
+      <form>
+        <label>Repository <input id="repo" required pattern="[\w.\-]+/[\w.\-]+" /></label>
+        <label>
+          GitHub token
+          <input id="token" type="password" required autocomplete="off" spellcheck="false" />
+          <span class="hint">Fine-grained token, only this repository, permission “Contents: Read and write”.</span>
+        </label>
+        <p class="status" role="status"></p>
+        <button class="primary">Connect</button>
+      </form>
+    </main>
+  </body>
+</html>

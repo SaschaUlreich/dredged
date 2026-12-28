@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Dredged</title>
+    <link rel="stylesheet" href="ui.css" />
+    <script type="module" src="overlay.js"></script>
+  </head>
+  <body class="overlay">
+    <main class="dialog" role="dialog" aria-label="Dredged" hidden>
+      <header class="bar">
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" data-mode="salvage">Salvage</button>
+          <button type="button" role="tab" data-mode="source">Dredge this site</button>
+        </div>
+        <button type="button" class="close" aria-label="Close">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" /></svg>
+        </button>
+      </header>
+
+      <section id="connect" hidden>
+        <p>Dredged is not connected to your repository yet.</p>
+        <button type="button" class="primary" id="open-options">Connect</button>
+      </section>
+
+      <form id="salvage" hidden>
+        <div class="cover">
+          <canvas id="cover" aria-label="Cover"></canvas>
+          <p id="cover-empty">No image found. Take a screenshot.</p>
+        </div>
+        <div class="row">
+          <button type="button" id="previous" aria-label="Previous image">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" /></svg>
+          </button>
+          <output id="position"></output>
+          <button type="button" id="next" aria-label="Next image">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" /></svg>
+          </button>
+          <button type="button" id="shoot" class="end">Take screenshot</button>
+        </div>
+        <label>Title <input id="title" required maxlength="200" /></label>
+        <label>Description <textarea id="text" rows="3" maxlength="600"></textarea></label>
+        <fieldset>
+          <legend>Hauls</legend>
+          <div class="chips" id="hauls"></div>
+          <input id="new-haul" placeholder="New haul" aria-label="New haul" maxlength="60" />
+        </fieldset>
+        <p class="status" role="status"></p>
+        <button class="primary">Salvage</button>
+      </form>
+
+      <form id="source" hidden>
+        <label>Name <input id="name" required maxlength="80" /></label>
+        <fieldset>
+          <legend>What to watch</legend>
+          <label class="choice"><input type="radio" name="scope" value="page" /><span><b>This page</b><small id="page-hint"></small></span></label>
+          <label class="choice"><input type="radio" name="scope" value="site" /><span><b>Whole site</b><small id="site-hint"></small></span></label>
+        </fieldset>
+        <div id="links">
+          <label>Links to follow <select id="match"></select></label>
+          <ul id="samples"></ul>
+        </div>
+        <div class="pair">
+          <label>Package <select id="package"></select></label>
+          <label>Weight <select id="weight"></select></label>
+        </div>
+        <label id="new-package-field" hidden>New package <input id="new-package" maxlength="60" /></label>
+        <label class="check"><input type="checkbox" id="pin" /> Always keep the newest entry on top</label>
+        <p class="status" role="status"></p>
+        <button class="primary">Add source</button>
+      </form>
+    </main>
+  </body>
+</html>

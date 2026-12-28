@@ -1,0 +1,88 @@
+{
+  "packages": [
+    {
+      "id": "awwwards",
+      "name": "Awwwards",
+      "weight": 3,
+      "sources": [
+        {
+          "id": "awwwards-site-of-the-day",
+          "name": "Site of the Day",
+          "url": "https://feeds.feedburner.com/awwwards-sites-of-the-day",
+          "type": "feed"
+        },
+        {
+          "id": "awwwards-site-of-the-month",
+          "name": "Site of the Month",
+          "url": "https://www.awwwards.com/websites/sites_of_the_month/",
+          "type": "page",
+          "match": "/sites/",
+          "pin": 1
+        },
+        {
+          "id": "awwwards-site-of-the-year",
+          "name": "Site of the Year",
+          "url": "https://www.awwwards.com/websites/sites_of_the_year/",
+          "type": "page",
+          "match": "/sites/",
+          "pin": 1
+        }
+      ]
+    },
+    {
+      "id": "magazines",
+      "name": "Magazines",
+      "weight": 3,
+      "sources": [
+        {
+          "id": "creative-boom",
+          "name": "Creative Boom",
+          "url": "https://www.creativeboom.com/feed/",
+          "type": "feed"
+        }
+      ]
+    },
+    {
+      "id": "studios",
+      "name": "Studios",
+      "weight": 4,
+      "sources": [
+        {
+          "id": "pentagram",
+          "name": "Pentagram",
+          "url": "https://www.pentagram.com/work",
+          "type": "page",
+          "match": "/work/"
+        },
+        {
+          "id": "jung-von-matt",
+          "name": "Jung von Matt",
+          "url": "https://www.jvm.com/",
+          "type": "page",
+          "match": "/work/"
+        },
+        {
+          "id": "punkt-form-strich",
+          "name": "Punkt Form Strich",
+          "url": "https://www.punktformstrich.at/projects",
+          "type": "page",
+          "match": "/projekte/"
+        },
+        {
+          "id": "moodley-work",
+          "name": "moodley Work",
+          "url": "https://moodley.com/en/work",
+          "type": "page",
+          "match": "/en/work/"
+        },
+        {
+          "id": "moodley-insights",
+          "name": "moodley Insights",
+          "url": "https://moodley.com/en/insights",
+          "type": "page",
+          "match": "/en/insights/"
+        }
+      ]
+    }
+  ]
+}
