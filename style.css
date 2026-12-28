@@ -51,11 +51,19 @@ main { padding: 0 var(--edge) 64px; }
 .grid { display: flex; gap: var(--gap); align-items: flex-start; }
 .column { flex: 1 1 0; min-width: 0; display: grid; gap: 14px; }
 
-.card { display: block; width: 100%; padding: 0; background: none; border: 0; text-align: left; }
+.card { position: relative; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.card .open { display: block; width: 100%; padding: 0; background: none; border: 0; text-align: left; }
+.tools { position: absolute; top: 8px; right: 8px; display: none; gap: 4px; }
+.tools button { padding: 7px 12px; background: var(--ground); border: var(--stroke) solid var(--ground); border-radius: 99px; font-size: 13px; font-weight: 650; line-height: 1.2; }
+.tools .choose { padding: 7px; line-height: 0; }
+.tools .save { background: var(--signal); border-color: var(--signal); }
+.tools button:hover { border-color: var(--ink); }
+.tools .on, .button.on { background: var(--ink); border-color: var(--ink); color: var(--ground); }
+.mouse .card:hover .tools, .card:has(:focus-visible) .tools { display: flex; }
 .card .frame { position: relative; display: block; background: var(--water); border-radius: var(--radius); overflow: hidden; }
 .card img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .card .title { display: block; margin-top: 6px; font-size: 14px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
-.card:hover .title { text-decoration: underline; text-decoration-thickness: var(--stroke); text-underline-offset: 3px; }
+.open:hover .title { text-decoration: underline; text-decoration-thickness: var(--stroke); text-underline-offset: 3px; }
 .meta { display: flex; justify-content: space-between; gap: 10px; margin: 2px 0 0; color: var(--soft); font-size: 11px; }
 .meta time { flex: none; font-variant-numeric: tabular-nums; }
 .pin { position: absolute; left: 10px; top: 10px; padding: 5px 10px; background: var(--signal); border-radius: 99px; font-size: 13px; font-weight: 650; }
@@ -91,6 +99,39 @@ dialog .close { position: absolute; top: 12px; right: 12px; padding: 10px; line-
 .button:hover { border-color: var(--ink); }
 .primary { background: var(--signal); border-color: var(--signal); }
 
+.sheet { width: min(400px, calc(100vw - 24px)); padding: 20px; }
+.sheet h2 { margin: 0 40px 12px 0; font-size: 20px; line-height: 1.25; letter-spacing: -0.01em; }
+.sheet p { margin: 0 0 12px; }
+.sheet ul { display: grid; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; max-height: 46dvh; overflow-y: auto; }
+.sheet ul:empty { display: none; }
+.sheet li button { width: 100%; padding: 12px 14px; text-align: left; font-weight: 600; background: none; border: var(--stroke) solid var(--line); border-radius: var(--radius); }
+.sheet li button:hover { border-color: var(--ink); }
+.sheet li button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--ground); }
+.inline { display: flex; gap: 8px; margin: 0; }
+.inline input { flex: 1; min-width: 0; padding: 10px 12px; font: inherit; font-size: 16px; color: inherit; background: var(--ground); border: var(--stroke) solid var(--line); border-radius: var(--radius); }
+.inline input:focus { outline: 0; border-color: var(--ink); }
+.link, .device button, .toast button { padding: 0; background: none; border: 0; font-weight: 600; text-decoration: underline; text-decoration-thickness: var(--stroke); text-underline-offset: 3px; }
+.link { margin-top: 16px; }
+.text-link { font-weight: 600; text-decoration: underline; text-decoration-thickness: var(--stroke); text-underline-offset: 3px; }
+#connect-status { margin: 12px 0 0; }
+#connect-status:empty { display: none; }
+.device { margin: 32px 0 0; color: var(--soft); }
+.device button { color: var(--ink); }
+
+.toast { position: fixed; z-index: 40; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); translate: -50% 0; display: flex; gap: 16px; width: max-content; max-width: calc(100vw - 24px); padding: 12px 18px; background: var(--ink); color: var(--ground); border-radius: var(--radius); }
+.toast button { flex: none; }
+
+/* Hold and swipe on touch screens. The shadow of the held card dims everything else. */
+.held { z-index: 31; box-shadow: 0 0 0 200vmax rgb(16 28 30 / 0.6); background: var(--ground); border-radius: var(--radius); }
+.hold { position: fixed; inset: 0; z-index: 32; touch-action: none; }
+.hold button { position: absolute; display: grid; place-items: center; width: 60px; height: 60px; margin: -30px 0 0 -30px; padding: 0; background: var(--ground); border: 0; border-radius: 50%; transition: scale 0.12s; animation: rise 0.14s ease-out; }
+.hold button.active { background: var(--signal); scale: 1.2; }
+.hold svg { width: 24px; height: 24px; stroke-linejoin: round; }
+.hold svg * { vector-effect: non-scaling-stroke; }
+.hold p { position: absolute; left: 0; right: 0; margin: 0; text-align: center; color: var(--ground); font-size: 17px; font-weight: 650; pointer-events: none; }
+@keyframes rise { from { scale: 0.4; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .hold button { animation: none; transition: none; } }
+
 @media (max-width: 560px) {
   :root { --gap: 6px; }
   .card .title { font-size: 13px; }
@@ -102,4 +143,5 @@ dialog .close { position: absolute; top: 12px; right: 12px; padding: 10px; line-
   .bar { flex-wrap: wrap; gap: 8px; }
   .filters { flex: 1 0 100%; }
   .pulled { margin-left: 0; }
+  .sheet { width: 100%; max-width: none; margin: auto 0 0; border-radius: 14px 14px 0 0; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
 }

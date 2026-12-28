@@ -32,6 +32,10 @@ The log tab lists the last 80 runs: when, why, what was found and what failed.
 | `keep` | How many of the newest entries stay in the feed, overrides the general number |
 | `pin` | How many of the newest entries always stay on top |
 
+## Save from the feed
+
+Each device needs the token once, the page asks for it on the first save. With a mouse, the buttons appear when hovering an image. On touch screens, hold an image and swipe: up and to the right saves into the last used haul, straight up lets you choose. `salvage.yml` then copies the image into `data/images`.
+
 ## Install the plugin
 
 1. Download the repository as ZIP and unpack it.
@@ -46,6 +50,6 @@ node dredger/dredge.mjs
 npx serve .
 ```
 
-After changing `app.js` or `style.css`, run `node stamp-assets.mjs` before committing. Otherwise browsers mix old and new files for a few minutes.
+After changing `app.js`, `touch.js`, `extension/github.js` or `style.css`, run `node stamp-assets.mjs` before committing. Otherwise browsers mix old and new files for a few minutes.
 
 Font: Host Grotesk, SIL Open Font License.

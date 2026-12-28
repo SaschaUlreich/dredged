@@ -1,0 +1,53 @@
+name: Salvage
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - data/hauls.json
+      - dredger/salvage.mjs
+      - .github/workflows/salvage.yml
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: salvage
+  cancel-in-progress: false
+
+jobs:
+  salvage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dredger/package-lock.json
+
+      - run: npm ci --prefix dredger
+
+      - name: Copy the images of new finds
+        run: |
+          git config user.name "dredger"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3 4 5; do
+            git fetch -q origin main
+            git reset -q --hard origin/main
+            node dredger/salvage.mjs
+            git add -A data
+            if git diff --cached --quiet; then exit 0; fi
+            git commit -q -m "Images of salvaged finds brought on board" -m "Saved images compressed to 50 KB and unused ones removed;"
+            # Someone may have saved another find in the meantime: start over on the newest state.
+            if git push -q origin HEAD:main; then exit 0; fi
+            sleep $((attempt * 3))
+          done
+          exit 1

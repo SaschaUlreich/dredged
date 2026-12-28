@@ -8,8 +8,8 @@
     <title>Dredged</title>
     <meta name="description" content="Good things from the bottom of the internet." />
     <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="style.css?v=e527708a" />
-    <script type="module" src="app.js?v=7b2b06f6"></script>
+    <link rel="stylesheet" href="style.css?v=17b39fea" />
+    <script type="module" src="app.js?v=3ec1ec69"></script>
   </head>
   <body>
     <header class="top">
@@ -43,8 +43,38 @@
         <div class="actions">
           <a class="button primary" id="detail-link" target="_blank" rel="noopener noreferrer">Open original</a>
           <button type="button" class="button" id="detail-salvage">Salvage</button>
+          <button type="button" class="button" id="detail-haul">Choose haul</button>
         </div>
       </div>
     </dialog>
+
+    <dialog id="picker" class="sheet" aria-labelledby="picker-title">
+      <button type="button" class="close" aria-label="Close">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" /></svg>
+      </button>
+      <h2 id="picker-title"></h2>
+      <ul id="picker-list"></ul>
+      <form id="picker-form" class="inline">
+        <input id="picker-new" placeholder="New haul" aria-label="New haul" maxlength="60" autocomplete="off" />
+        <button class="button">Create</button>
+      </form>
+      <button type="button" class="link" id="picker-remove">Throw back</button>
+    </dialog>
+
+    <dialog id="connect" class="sheet" aria-labelledby="connect-title">
+      <button type="button" class="close" aria-label="Close">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" /></svg>
+      </button>
+      <h2 id="connect-title">Connect this device</h2>
+      <p>To save, Dredged needs a GitHub token once. It stays in this browser.</p>
+      <p><a class="text-link" target="_blank" rel="noopener noreferrer" href="https://github.com/settings/personal-access-tokens/new?name=Dredged&description=Saves+finds+into+the+dredged+repository&contents=write">Create a token on GitHub</a>. Choose “Only select repositories”, then “dredged”, and the permission “Contents: Read and write”.</p>
+      <form id="connect-form" class="inline">
+        <input id="token" type="password" placeholder="Token" aria-label="GitHub token" required autocomplete="off" />
+        <button class="button primary">Connect</button>
+      </form>
+      <p id="connect-status" role="status"></p>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" hidden></div>
   </body>
 </html>

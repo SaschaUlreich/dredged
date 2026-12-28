@@ -1,6 +1,11 @@
+import { Repo } from "./extension/github.js?v=325d831a";
+import { holdMenu } from "./touch.js?v=bb3cb820";
+
 const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
 // The feed lives on its own branch, so it can be replaced without filling the history.
-const FEED = LOCAL ? "out/" : "https://raw.githubusercontent.com/SaschaUlreich/dredged/feed/";
+const RAW = "https://raw.githubusercontent.com/SaschaUlreich/dredged/";
+const FEED = LOCAL ? "out/" : `${RAW}feed/`;
+const MAIN = LOCAL ? "" : `${RAW}main/`; // always current, GitHub Pages lags behind
 const DAY = 86_400_000;
 
 const $ = (id) => document.getElementById(id);
@@ -16,10 +21,21 @@ const get = async (url) => {
   return res.json();
 };
 
-const [feed, saved, config] = await Promise.all([
+const store = {
+  get: (name) => { try { return localStorage.getItem(name); } catch { return null; } },
+  set: (name, value) => { try { localStorage.setItem(name, value); } catch { /* private mode */ } },
+  drop: (name) => { try { localStorage.removeItem(name); } catch { /* private mode */ } },
+};
+
+// With a token this device may save. It never leaves the browser except towards GitHub.
+const connect = (token) => new Repo({ token, repo: "SaschaUlreich/dredged", branch: "main", api: (LOCAL && store.get("dredged:api")) || "https://api.github.com" });
+let repo = store.get("dredged:token") ? connect(store.get("dredged:token")) : null;
+const readHauls = () => (repo ? repo.read("data/hauls.json").catch(() => get(`${MAIN}data/hauls.json`)) : get(`${MAIN}data/hauls.json`));
+
+const [feed, firstHauls, config] = await Promise.all([
   get(`${FEED}feed.json`).catch(() => ({ items: [], sources: {}, missing: true })),
-  get("data/hauls.json").catch(() => ({ hauls: [], items: [] })),
-  get("data/sources.json").catch(() => ({ packages: [] })),
+  readHauls().catch(() => ({ hauls: [], items: [] })),
+  get(`${MAIN}data/sources.json`).catch(() => ({ packages: [] })),
 ]);
 
 const packages = new Map(config.packages.map((p) => [p.id, p]));
@@ -27,12 +43,22 @@ const sources = new Map(config.packages.flatMap((p) => p.sources.map((s) => [s.i
 const filter = { feed: "", hauls: "" };
 
 const key = (url) => url.replace(/^https?:\/\/(www\.)?/, "").replace(/[/#]+$/, "");
-const savedUrls = new Set(saved.items.map((i) => key(i.url)));
+let saved = { hauls: [], items: [] };
+const savedByUrl = new Map();
+const haulNames = new Map();
+const savedAs = (item) => savedByUrl.get(key(item.url));
 
-const store = {
-  get: (name) => { try { return localStorage.getItem(name); } catch { return null; } },
-  set: (name, value) => { try { localStorage.setItem(name, value); } catch { /* private mode */ } },
-};
+function setSaved(data) {
+  saved = {
+    hauls: data.hauls,
+    items: data.items.map((item) => ({ ...item, image: /^https?:/.test(item.image) ? item.image : `${MAIN}${item.image}` })),
+  };
+  savedByUrl.clear();
+  for (const item of saved.items) savedByUrl.set(key(item.url), item);
+  haulNames.clear();
+  for (const haul of saved.hauls) haulNames.set(haul.id, haul.name);
+}
+setSaved(firstHauls);
 
 // What was found since the last visit comes first. Nothing counts as new on the first visit.
 const lastSeen = store.get("dredged:seen");
@@ -77,7 +103,6 @@ const feedItems = [
 // ---------- Search ----------
 
 const fold = (text) => (text ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").toLowerCase();
-const haulNames = new Map(saved.hauls.map((h) => [h.id, h.name]));
 let query = "";
 
 // Every word has to appear somewhere; hits in the title come first.
@@ -118,21 +143,25 @@ function stamp(item) {
 }
 
 const describe = (item) =>
-  [item.isNew && "New", item.from ? item.from.name : item.site, item.from && savedUrls.has(key(item.url)) ? "salvaged" : item.from && sinks(item)].filter(Boolean).join(" · ");
+  [item.isNew && "New", item.from ? item.from.name : item.site, item.from && savedAs(item) ? "salvaged" : item.from && sinks(item)].filter(Boolean).join(" · ");
+
+const cards = new Map(); // every visible card with its item
+let detailPaint = null;
 
 function open(item) {
   $("detail-image").src = item.image;
   $("detail-title").textContent = item.title;
   $("detail-text").textContent = item.text;
-  $("detail-meta").replaceChildren(el("span", { textContent: describe(item) }), stamp(item) ?? "");
   $("detail-link").href = web(item.url);
-  // The plugin announces itself on the page.
-  $("detail-salvage").hidden = !item.from || !document.documentElement.dataset.dredged;
-  $("detail-salvage").onclick = () => {
-    $("detail").close();
-    const detail = { url: item.url, title: item.title, text: item.text, date: item.date, dateKind: item.dateKind, image: new URL(item.image, location.href).href };
-    document.dispatchEvent(new CustomEvent("dredged:salvage", { detail: JSON.stringify(detail) }));
+  const paint = () => {
+    $("detail-meta").replaceChildren(el("span", { textContent: describe(item) }), stamp(item) ?? "");
+    $("detail-salvage").textContent = savedAs(item) ? "Salvaged" : "Salvage";
+    $("detail-salvage").classList.toggle("on", Boolean(savedAs(item)));
   };
+  paint();
+  detailPaint = paint;
+  $("detail-salvage").onclick = () => salvage(item);
+  $("detail-haul").onclick = () => chooseHaul(item);
   $("detail").showModal();
 }
 $("detail").querySelector(".close").onclick = () => $("detail").close();
@@ -141,19 +170,39 @@ $("detail").addEventListener("click", (event) => event.target === $("detail") &&
 const shape = (item) => Math.min(1.5, Math.max(0.5, item.height / item.width || 0.66));
 
 function card(item) {
-  const image = el("img", { alt: "", loading: "lazy", decoding: "async", referrerPolicy: "no-referrer" });
+  const image = el("img", { alt: "", loading: "lazy", decoding: "async", referrerPolicy: "no-referrer", draggable: false });
   const frame = el("span", { className: "frame" }, image, item.pin && el("span", { className: "pin", textContent: item.pin }));
   frame.style.aspectRatio = `1 / ${shape(item)}`;
-  const node = el("button", { type: "button", className: "card", onclick: () => open(item) },
-    frame,
-    el("span", { className: "title", textContent: item.title }),
-    el("span", { className: "meta" }, el("span", { textContent: describe(item) }), stamp(item)),
+  const from = el("span");
+  const save = el("button", { type: "button", className: "save", onclick: () => salvage(item) });
+  const choose = el("button", { type: "button", className: "choose", title: "Choose haul", onclick: () => chooseHaul(item) });
+  choose.setAttribute("aria-label", "Choose haul");
+  choose.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.5l4 4 4-4" /></svg>';
+  const node = el("article", { className: "card" },
+    el("button", { type: "button", className: "open", onclick: () => open(item) },
+      frame,
+      el("span", { className: "title", textContent: item.title }),
+      el("span", { className: "meta" }, from, stamp(item)),
+    ),
+    el("div", { className: "tools" }, choose, save),
   );
+  const paint = () => {
+    from.textContent = describe(item);
+    save.textContent = savedAs(item) ? "Salvaged" : "Salvage";
+    save.classList.toggle("on", Boolean(savedAs(item)));
+  };
+  paint();
+  cards.set(node, { item, paint });
+
+  const sources = [item.image, item.original].filter(Boolean);
   image.onerror = () => {
+    sources.shift();
+    if (sources.length) return void (image.src = sources[0]);
     items = items.filter((i) => i !== item);
+    cards.delete(node);
     node.remove();
   };
-  image.src = item.image;
+  image.src = sources[0];
   return node;
 }
 
@@ -162,6 +211,7 @@ let columns = 0;
 const wanted = () => Math.max(2, Math.min(5, Math.floor(document.documentElement.clientWidth / 300)));
 
 function grid() {
+  cards.clear();
   columns = wanted();
   const stacks = Array.from({ length: columns }, () => ({ node: el("div", { className: "column" }), height: 0 }));
   for (const item of items) {
@@ -204,7 +254,7 @@ const views = {
     items = search(saved.items.filter((i) => !filter.hauls || i.hauls.includes(filter.hauls)));
     if (items.length) return grid();
     if (query) return nothing();
-    empty("No hauls yet.", "Open any page and salvage it with the Dredged plugin.");
+    empty("No hauls yet.", "Salvage something from the feed, or any page with the plugin.");
   },
   sources() {
     filters("sources", []);
@@ -221,7 +271,18 @@ const views = {
         el("h2", { textContent: pack.name }),
         el("ul", {}, ...pack.sources.map((source) =>
           el("li", {}, el("a", { href: web(source.url), target: "_blank", rel: "noopener noreferrer", textContent: source.name }), status(source)))),
-      ])),
+      ]), el("p", { className: "device" },
+        repo ? "This device can save. " : "This device cannot save yet. ",
+        el("button", {
+          type: "button",
+          textContent: repo ? "Disconnect" : "Connect",
+          onclick: () => {
+            if (!repo) return askToken(render);
+            store.drop("dredged:token");
+            repo = null;
+            render();
+          },
+        }))),
     );
   },
   log() {
@@ -266,6 +327,198 @@ function ago(date) {
 const showPulled = () => ($("pulled").textContent = feed.generatedAt ? `Last pulled ${ago(feed.generatedAt)}` : "");
 showPulled();
 setInterval(showPulled, 60_000);
+
+// ---------- Saving ----------
+
+const slug = (text) => fold(text).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "x";
+const unique = (id, taken) => {
+  let result = id;
+  for (let n = 2; taken.includes(result); n++) result = `${id}-${n}`;
+  return result;
+};
+const short = (text, limit) => (text.length > limit ? `${text.slice(0, limit - 1)}…` : text);
+
+let toastTimer;
+function toast(text, action, run) {
+  $("toast").replaceChildren(el("span", { textContent: text }), action ? el("button", { type: "button", textContent: action, onclick: () => ($("toast").hidden = true, run()) }) : "");
+  $("toast").hidden = false;
+  // Open dialogs cover the page, so the message has to move into them.
+  (document.querySelector("dialog[open]") ?? document.body).append($("toast"));
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ($("toast").hidden = true), 5000);
+}
+
+function repaint() {
+  for (const { paint } of cards.values()) paint();
+  detailPaint?.();
+}
+
+// Changes the hauls of one item. wanted: [{ id }] or [{ name }] for a new haul; empty throws it back.
+function applyHauls(data, item, wanted) {
+  const ids = wanted.map(({ id, name }) => {
+    const haul = data.hauls.find((h) => (id ? h.id === id : h.name.toLowerCase() === name.toLowerCase()));
+    if (haul) return haul.id;
+    if (!name) return null;
+    const created = { id: unique(slug(name), data.hauls.map((h) => h.id)), name };
+    data.hauls.push(created);
+    return created.id;
+  }).filter(Boolean);
+
+  const old = data.items.find((i) => key(i.url) === key(item.url));
+  if (!ids.length) {
+    data.items = data.items.filter((i) => i !== old);
+  } else if (old) {
+    old.hauls = [...new Set(ids)];
+  } else {
+    const image = new URL(item.image, location.href).href;
+    data.items.unshift({
+      id: unique(slug(item.title), data.items.map((i) => i.id)),
+      url: item.url,
+      title: item.title,
+      text: item.text,
+      site: new URL(item.url).hostname.replace(/^www\./, ""),
+      image, // replaced by a small copy within a minute or two
+      original: image,
+      width: item.width,
+      height: item.height,
+      hauls: [...new Set(ids)],
+      date: item.date ?? null,
+      dateKind: item.dateKind ?? null,
+      savedAt: new Date().toISOString(),
+    });
+  }
+  return ids;
+}
+
+let queue = Promise.resolve();
+let waiting = 0;
+
+function keep(item, wanted) {
+  // Shown at once, written in the background, one after the other.
+  const local = structuredClone(saved);
+  const ids = applyHauls(local, item, wanted);
+  if (ids.length) store.set("dredged:haul", ids.at(-1));
+  setSaved(local);
+  const names = ids.map((id) => haulNames.get(id));
+  repaint();
+  if (currentView() === "hauls") render();
+
+  waiting++;
+  queue = queue.then(async () => {
+    let written;
+    await repo.commit(async (read) => {
+      written = await read("data/hauls.json");
+      applyHauls(written, item, wanted);
+      return {
+        message: ids.length
+          ? `Salvaged: ${short(item.title, 68)}\n\nSource: ${item.url};\nHauls: ${names.join(", ")};`
+          : `Thrown back: ${short(item.title, 65)}\n\nRemoved from all hauls: ${item.url};`,
+        files: [{ path: "data/hauls.json", json: written }],
+      };
+    });
+    if (waiting === 1) setSaved(written);
+  }).catch(async (error) => {
+    const current = await readHauls().catch(() => null);
+    if (current) setSaved(current);
+    repaint();
+    if (currentView() === "hauls") render();
+    toast(`Not saved. ${error.message}`, "Try again", () => keep(item, wanted));
+  }).finally(() => waiting--);
+
+  toast(names.length ? `Salvaged in ${names.join(", ")}` : "Thrown back", names.length ? "Change" : "", () => chooseHaul(item));
+}
+
+// Without a token the plugin can take over on the desktop.
+function ready(item, then) {
+  if (repo) return then();
+  if (document.documentElement.dataset.dredged) {
+    $("detail").close();
+    const detail = { url: item.url, title: item.title, text: item.text, date: item.date, dateKind: item.dateKind, image: new URL(item.image, location.href).href };
+    return document.dispatchEvent(new CustomEvent("dredged:salvage", { detail: JSON.stringify(detail) }));
+  }
+  askToken(then);
+}
+
+const salvage = (item) => ready(item, () => {
+  // The last used haul, on a new device the one of the newest find.
+  const last = [store.get("dredged:haul"), saved.items[0]?.hauls.at(-1), saved.hauls[0]?.id].find((id) => haulNames.has(id));
+  // Already saved, or no haul to put it into yet: let the person choose.
+  if (savedAs(item) || !last) return chooseHaul(item);
+  keep(item, [{ id: last }]);
+});
+
+const chooseHaul = (item) => ready(item, () => {
+  const dialog = $("picker");
+  const show = () => {
+    const mine = savedAs(item)?.hauls ?? [];
+    $("picker-title").textContent = mine.length ? "Salvaged in" : "Salvage in";
+    $("picker-list").replaceChildren(...saved.hauls.map((haul) => {
+      const on = mine.includes(haul.id);
+      const row = el("button", { type: "button", textContent: haul.name });
+      row.setAttribute("aria-pressed", on);
+      row.onclick = () => {
+        const next = on ? mine.filter((id) => id !== haul.id) : [...mine, haul.id];
+        keep(item, next.map((id) => ({ id })));
+        if (mine.length) show(); // several hauls can be switched one after the other
+        else dialog.close();
+      };
+      return el("li", {}, row);
+    }));
+    $("picker-remove").hidden = !mine.length;
+  };
+  $("picker-new").value = "";
+  $("picker-form").onsubmit = (event) => {
+    event.preventDefault();
+    const name = $("picker-new").value.trim();
+    if (!name) return;
+    keep(item, [...(savedAs(item)?.hauls ?? []).map((id) => ({ id })), { name }]);
+    dialog.close();
+  };
+  $("picker-remove").onclick = () => {
+    keep(item, []);
+    dialog.close();
+  };
+  show();
+  dialog.showModal();
+});
+
+function askToken(then) {
+  const dialog = $("connect");
+  const status = $("connect-status");
+  status.textContent = "";
+  $("token").value = "";
+  $("connect-form").onsubmit = async (event) => {
+    event.preventDefault();
+    const token = $("token").value.trim();
+    const candidate = connect(token);
+    status.textContent = "Checking …";
+    try {
+      await candidate.test();
+      store.set("dredged:token", token);
+      repo = candidate;
+      setSaved(await readHauls());
+      dialog.close();
+      repaint();
+      then?.();
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  };
+  dialog.showModal();
+}
+
+for (const id of ["picker", "connect"]) {
+  $(id).querySelector(".close").onclick = () => $(id).close();
+  $(id).addEventListener("click", (event) => event.target === $(id) && $(id).close());
+}
+
+// Laptops with a touch screen have both, so the last used pointer decides.
+addEventListener("pointermove", (event) => document.documentElement.classList.toggle("mouse", event.pointerType === "mouse"), { passive: true });
+
+holdMenu($("view"), {
+  find: (node) => cards.get(node)?.item,
+  run: (action, item) => (action === "save" ? salvage(item) : chooseHaul(item)),
+});
 
 let typing;
 $("search").addEventListener("input", () => {
