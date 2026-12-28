@@ -63,7 +63,7 @@ const drawn = feed.items
     ...item,
     image: /^https?:/.test(item.image) ? item.image : `${FEED}${item.image}`,
     from: sources.get(item.sources.find((id) => sources.has(id))),
-    isNew: Boolean(lastSeen) && item.foundAt > lastSeen,
+    isNew: Boolean(lastSeen) && !item.older && item.foundAt > lastSeen,
     draw: draw(item),
   }))
   .sort((a, b) => b.draw - a.draw);
@@ -213,7 +213,8 @@ const views = {
       if (!report) return el("span", { textContent: "Waiting for the next run" });
       if (!report.ok) return el("span", { className: "failed", textContent: `Failed: ${report.error}` });
       const failed = report.failures?.length ? `, ${report.failures.length} failed` : "";
-      return el("span", { textContent: `${report.found} entries via ${report.method}, ${report.added} new${failed}` });
+      const held = feedItems.filter((i) => i.sources.includes(source.id)).length;
+      return el("span", { textContent: `${held} in the feed, ${report.found} listed on the site (${report.method})${failed}` });
     };
     $("view").replaceChildren(
       el("div", { className: "sources" }, ...config.packages.flatMap((pack) => [

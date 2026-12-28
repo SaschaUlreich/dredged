@@ -11,10 +11,6 @@ const OUT = process.env.OUT || join(ROOT, "out");
 const SOURCES = process.env.SOURCES || join(ROOT, "data/sources.json");
 
 const DAY = 86_400_000;
-const SINK_AFTER = 10 * DAY; // items disappear after ten days …
-const KEEP_MIN = 5; // … but the newest five of each source always stay
-const FIRST_RUN = 3; // items taken from a source that was just added
-const PER_RUN = 8; // new items per source and run
 const MAX_TRIES = 3;
 const LOG_LENGTH = 80; // about ten days of runs
 const RULES = 6; // raise it when covers, texts or dates are picked differently: items are then read again
@@ -32,13 +28,17 @@ const readJson = async (path, fallback) => {
 const key = (url) => url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
 const idOf = (url) => createHash("sha1").update(key(url)).digest("hex").slice(0, 12);
 
-const { packages } = JSON.parse(await readFile(SOURCES, "utf8"));
+const { packages, settings = {} } = JSON.parse(await readFile(SOURCES, "utf8"));
+const KEEP = settings.keep ?? 12; // the feed always holds this many of the newest entries of a source
+const NEW_PER_RUN = settings.newPerRun ?? 10; // new entries per source and run, the rest follows next time
+const SINK_AFTER = (settings.sinkAfterDays ?? 10) * DAY; // for entries beyond that number
 const stored = await readJson(join(OUT, "state.json"), {});
 const previous = await readJson(join(OUT, "feed.json"), { items: [] });
-const state = { seen: stored.seen ?? {}, tries: stored.tries ?? {} };
+const state = { seen: stored.seen ?? {}, tries: stored.tries ?? {}, given: stored.given ?? [] };
+const current = new Set(); // ids that belong to the newest entries of a source
 await mkdir(join(OUT, "shots"), { recursive: true });
 
-const sources = packages.flatMap((pack) => pack.sources.map((source) => ({ ...source, package: pack.id })));
+const sources = packages.flatMap((pack) => pack.sources.map((source) => ({ ...source, keep: source.keep ?? pack.keep ?? KEEP, package: pack.id })));
 const known = new Set(sources.map((s) => s.id));
 const items = new Map();
 for (const item of previous.items) {
@@ -96,15 +96,21 @@ async function run(source) {
     const first = !state.seen[source.id];
     const seen = new Set(state.seen[source.id] ?? []);
     const fresh = unique.filter((e) => !seen.has(key(e.url)));
-    const batch = first ? unique.slice(0, FIRST_RUN) : fresh.slice(0, PER_RUN);
+    const newest = unique.slice(0, source.keep);
+    const arrivals = first ? [] : fresh.slice(0, NEW_PER_RUN);
+    // Older entries fill the feed up to the wanted number, for example right after a source was added.
+    const older = newest.filter((e) => !items.has(idOf(e.url)) && !arrivals.includes(e) && !state.given.includes(key(e.url)) && (first || seen.has(key(e.url))));
+    const batch = [...arrivals, ...older];
+    for (const e of newest) current.add(idOf(e.url));
     const failures = [];
     const titles = [];
 
     for (const [index, entry] of batch.entries()) {
       try {
-        // Old work of a new source is spread over the past days instead of flooding the top.
+        const isArrival = arrivals.includes(entry);
         const isNew = !items.has(idOf(entry.url));
-        const item = await add(entry, source, (date) => (first ? Math.min(date ? Date.parse(date) : now - (index + 1) * DAY, now) : now));
+        const item = await add(entry, source, (date) => (isArrival ? now : Math.min(date ? Date.parse(date) : now - (index + 1) * DAY, now)));
+        if (isNew && !isArrival) item.older = true;
         if (isNew) titles.push(item.title);
         seen.add(key(entry.url));
         delete state.tries[key(entry.url)];
@@ -113,6 +119,7 @@ async function run(source) {
         if (error.unreachable) continue; // an outage, try again next time
         const tries = (state.tries[key(entry.url)] = (state.tries[key(entry.url)] ?? 0) + 1);
         if (tries >= MAX_TRIES) {
+          state.given = [...state.given, key(entry.url)].slice(-500);
           seen.add(key(entry.url));
           delete state.tries[key(entry.url)];
         }
@@ -146,10 +153,10 @@ for (const source of sources) {
 await closeBrowser();
 
 const newest = [...items.values()].sort((a, b) => b.time.localeCompare(a.time));
-const count = {};
+const failed = new Set(Object.entries(reports).filter(([, r]) => !r.ok).map(([id]) => id));
 const kept = newest.filter((item) => {
-  const rank = Math.min(...item.sources.map((id) => (count[id] = (count[id] ?? 0) + 1)));
-  const safe = Boolean(item.pin) || rank <= KEEP_MIN;
+  // While a source is unreachable, nobody knows what its newest entries are.
+  const safe = Boolean(item.pin) || current.has(item.id) || item.sources.some((id) => failed.has(id));
   const sinksAt = Date.parse(item.foundAt) + SINK_AFTER;
   item.sinksAt = safe ? null : new Date(sinksAt).toISOString();
   return safe || sinksAt > now;

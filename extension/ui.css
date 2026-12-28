@@ -114,7 +114,7 @@ input[type="radio"], input[type="checkbox"] { width: 16px; height: 16px; margin:
 .choice b { font-weight: 600; }
 .check { font-weight: 450; }
 small, .hint { color: var(--soft); font-size: 13px; font-weight: 450; }
-.pair { display: grid; grid-template-columns: 1fr 104px; gap: 10px; }
+.pair { display: grid; grid-template-columns: 1fr 84px 84px; gap: 10px; }
 #samples { margin: 8px 0 0; padding: 0; list-style: none; color: var(--soft); font-size: 13px; }
 #samples li { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 

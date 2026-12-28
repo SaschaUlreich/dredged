@@ -1,4 +1,9 @@
 {
+  "settings": {
+    "keep": 12,
+    "newPerRun": 10,
+    "sinkAfterDays": 10
+  },
   "packages": [
     {
       "id": "awwwards",

@@ -221,6 +221,7 @@ async function addSource() {
     const source = { id: unique(slug(name), all.map((s) => s.id)), name, url, type: site ? "site" : "page" };
     if (!site && $("match").value) source.match = $("match").value;
     if ($("weight").value) source.weight = Number($("weight").value);
+    if ($("keep").value) source.keep = Number($("keep").value);
     if ($("pin").checked) source.pin = 1;
     pack.sources.push(source);
     return {
@@ -297,6 +298,7 @@ async function start() {
   $("page-hint").textContent = page.groups.length ? "New links on this page become entries" : "No list of entries found here";
   $("site-hint").textContent = "Looking for a feed …";
   $("weight").replaceChildren(option("", "Auto"), ...[1, 2, 3, 4, 5].map((n) => option(n, n)));
+  $("keep").replaceChildren(option("", "Auto"), ...[3, 6, 12, 20, 30].map((n) => option(n, n)));
   document.querySelector(`input[name="scope"][value="${page.groups.length ? "page" : "site"}"]`).checked = true;
   for (const radio of document.querySelectorAll('input[name="scope"]')) radio.onchange = showScope;
   showScope();

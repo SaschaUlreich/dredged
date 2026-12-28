@@ -11,8 +11,9 @@ Good things from the bottom of the internet. A personal, image-first feed withou
 
 ## Rules of the feed
 
-- A new source brings its newest three entries. After that, every new link becomes an item.
-- Items sink after ten days. The newest five of each source always stay.
+- The feed always holds the newest entries of each source (`keep`). Everything beyond that sinks after ten days.
+- Every run adds up to ten new entries per source (`newPerRun`), the rest follows in the next run.
+- These numbers live in `settings` at the top of `data/sources.json`. A package or a source can have its own `keep`.
 - Every visit draws a new order: pinned items first, then what is new since the last visit, then the rest. Weight and freshness raise the odds.
 - Every item has an image: from the feed, from the page, or a screenshot.
 - `robots.txt` is respected.
@@ -28,6 +29,7 @@ The log tab lists the last 80 runs: when, why, what was found and what failed.
 | `type` | `feed` (RSS/Atom), `page` (links on this page), `site` (feed, sitemap or homepage links) |
 | `match` | For `page`: only links directly below this path, e.g. `/work/` |
 | `weight` | 1 to 5, overrides the weight of the package |
+| `keep` | How many of the newest entries stay in the feed, overrides the general number |
 | `pin` | How many of the newest entries always stay on top |
 
 ## Install the plugin
