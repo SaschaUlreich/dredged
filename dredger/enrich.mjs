@@ -80,10 +80,10 @@ async function pickCover(preferred, others, taken) {
   return null;
 }
 
-function cleanTitle(title, siteName) {
+function cleanTitle(title, siteName, domain) {
   let clean = (title || "").replace(/\s+/g, " ").replace(/^\s*(work|projects?|cases?|projekte?):\s+/i, "").trim();
   const tail = clean.lastIndexOf(" - ");
-  if (tail > 0 && siteName && clean.slice(tail).toLowerCase().includes(siteName.toLowerCase())) clean = clean.slice(0, tail);
+  if (tail > 0 && clean.slice(tail).toLowerCase().includes(domain)) clean = clean.slice(0, tail);
   const parts = clean.split(/\s+[|–—·]\s+/);
   if (parts.length < 2) return clean;
   const isSite = (part) => siteName && part.toLowerCase().includes(siteName.toLowerCase());
@@ -114,8 +114,9 @@ export async function enrich(entry, taken = new Set()) {
     try {
       const page = await getText(entry.url);
       const $ = cheerio.load(page.text);
-      const siteName = $('meta[property="og:site_name"]').attr("content") || new URL(page.url).hostname.replace(/^www\./, "").split(".")[0];
-      const pageTitle = cleanTitle($('meta[property="og:title"]').attr("content") || $("title").text() || $("h1").first().text(), siteName);
+      const domain = new URL(page.url).hostname.replace(/^www\./, "").split(".")[0];
+      const siteName = $('meta[property="og:site_name"]').attr("content") || domain;
+      const pageTitle = cleanTitle($('meta[property="og:title"]').attr("content") || $("title").text() || $("h1").first().text(), siteName, domain);
       if (!entry.date) done.title = pageTitle || done.title;
       done.title ||= pageTitle;
       done.text ||= $('meta[property="og:description"]').attr("content") || $('meta[name="description"]').attr("content") || "";

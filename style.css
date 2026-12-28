@@ -27,15 +27,22 @@ button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: var(--stroke) solid var(--ink); outline-offset: 3px; }
 svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: var(--stroke); stroke-linecap: round; }
 
-.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 24px; padding: 20px var(--edge) 12px; }
+.top { display: grid; grid-template-columns: 1fr minmax(0, 420px) 1fr; align-items: center; gap: 8px 24px; padding: 20px var(--edge) 12px; }
 .top h1 { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.1; }
-.top nav { display: flex; gap: 20px; }
+.top nav { display: flex; gap: 20px; justify-self: end; }
+.search { position: relative; margin: 0; }
+.search svg { position: absolute; left: 14px; top: 50%; margin-top: -8px; color: var(--soft); pointer-events: none; }
+.search input { width: 100%; padding: 9px 14px 9px 38px; font: inherit; color: inherit; background: var(--ground); border: var(--stroke) solid var(--line); border-radius: 99px; appearance: none; }
+.search input::placeholder { color: var(--soft); opacity: 1; }
+.search input:hover, .search input:focus { border-color: var(--ink); outline: 0; }
 .top nav a { padding: 6px 0; font-weight: 600; color: var(--soft); border-bottom: var(--stroke) solid transparent; }
 .top nav a:hover { color: var(--ink); }
 .top nav a[aria-current] { color: var(--ink); border-color: var(--ink); }
 
-.filters { display: flex; gap: 8px; padding: 8px var(--edge) 20px; overflow-x: auto; scrollbar-width: none; }
-.filters:empty { padding-bottom: 0; }
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 40px; margin: 8px 0 20px; padding: 0 var(--edge); }
+.filters { display: flex; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.pulled { flex: none; margin-left: auto; color: var(--soft); font-size: 13px; }
+.pulled:hover { color: var(--ink); text-decoration: underline; }
 .filters button { flex: none; padding: 7px 14px; background: none; border: var(--stroke) solid var(--line); border-radius: 99px; }
 .filters button:hover { border-color: var(--ink); }
 .filters button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--ground); }
@@ -62,7 +69,14 @@ main { padding: 0 var(--edge) 64px; }
 .sources a { font-weight: 600; }
 .sources a:hover { text-decoration: underline; }
 .sources span { color: var(--soft); }
-.sources .failed { color: #b23104; }
+.sources .failed, .log .failed { color: #b23104; }
+
+.log { max-width: 860px; margin: 0; padding: 0; list-style: none; border-top: var(--stroke) solid var(--line); }
+.log > li { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 4px 20px; padding: 12px 0; border-bottom: var(--stroke) solid var(--line); }
+.log time { font-weight: 600; }
+.log time small { display: block; font-size: 13px; font-weight: 450; color: var(--soft); }
+.log p { margin: 0; }
+.log .quiet { color: var(--soft); }
 
 dialog { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; border: 0; border-radius: 14px; color: inherit; background: var(--ground); overflow-y: auto; }
 dialog::backdrop { background: rgb(16 28 30 / 0.6); }
@@ -79,5 +93,12 @@ dialog .close { position: absolute; top: 12px; right: 12px; padding: 10px; line-
 @media (max-width: 560px) {
   :root { --gap: 12px; }
   .card .title { font-size: 14px; }
-  .sources li { grid-template-columns: 1fr; }
+  .sources li, .log > li { grid-template-columns: 1fr; }
+  .top { grid-template-columns: auto 1fr; }
+  .top nav { gap: 14px; }
+  .search { grid-column: 1 / -1; grid-row: 2; }
+  .search input { font-size: 16px; }
+  .bar { flex-wrap: wrap; gap: 8px; }
+  .filters { flex: 1 0 100%; }
+  .pulled { margin-left: 0; }
 }

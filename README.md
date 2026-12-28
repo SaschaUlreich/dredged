@@ -13,8 +13,11 @@ Good things from the bottom of the internet. A personal, image-first feed withou
 
 - A new source brings its newest three entries. After that, every new link becomes an item.
 - Items sink after ten days. The newest five of each source always stay.
+- Every visit draws a new order: pinned items first, then what is new since the last visit, then the rest. Weight and freshness raise the odds.
 - Every item has an image: from the feed, from the page, or a screenshot.
 - `robots.txt` is respected.
+
+The log tab lists the last 80 runs: when, why, what was found and what failed.
 
 ## A source in `data/sources.json`
 

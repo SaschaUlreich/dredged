@@ -16,7 +16,8 @@ const KEEP_MIN = 5; // … but the newest five of each source always stay
 const FIRST_RUN = 3; // items taken from a source that was just added
 const PER_RUN = 8; // new items per source and run
 const MAX_TRIES = 3;
-const RULES = 3; // raise it when covers or texts are picked differently: the feed is then rebuilt
+const LOG_LENGTH = 80; // about ten days of runs
+const RULES = 4; // raise it when covers or texts are picked differently: the feed is then rebuilt
 const now = Date.now();
 
 const readJson = async (path, fallback) => {
@@ -34,7 +35,8 @@ const idOf = (url) => createHash("sha1").update(key(url)).digest("hex").slice(0,
 const { packages } = JSON.parse(await readFile(SOURCES, "utf8"));
 const stored = await readJson(join(OUT, "state.json"), {});
 const current = stored.rules === RULES;
-const previous = current ? await readJson(join(OUT, "feed.json"), { items: [] }) : { items: [] };
+const last = await readJson(join(OUT, "feed.json"), { items: [] });
+const previous = current ? last : { items: [] };
 const state = current ? stored : { rules: RULES, seen: {}, tries: {} };
 await mkdir(join(OUT, "shots"), { recursive: true });
 
@@ -85,13 +87,14 @@ async function run(source) {
     const fresh = unique.filter((e) => !seen.has(key(e.url)));
     const batch = first ? unique.slice(0, FIRST_RUN) : fresh.slice(0, PER_RUN);
     const failures = [];
-    let added = 0;
+    const titles = [];
 
     for (const [index, entry] of batch.entries()) {
       try {
         // Old work of a new source is spread over the past days instead of flooding the top.
-        await add(entry, source, (date) => (first ? Math.min(date ? Date.parse(date) : now - (index + 1) * DAY, now) : now));
-        added++;
+        const isNew = !items.has(idOf(entry.url));
+        const item = await add(entry, source, (date) => (first ? Math.min(date ? Date.parse(date) : now - (index + 1) * DAY, now) : now));
+        if (isNew) titles.push(item.title);
         seen.add(key(entry.url));
         delete state.tries[key(entry.url)];
       } catch (error) {
@@ -115,7 +118,7 @@ async function run(source) {
       const item = await add(entry, source, () => now).catch(() => null);
       if (item) item.pin = source.name;
     }
-    Object.assign(report, { ok: true, method, found: unique.length, added, failures });
+    Object.assign(report, { ok: true, method, found: unique.length, added: titles.length, titles, failures });
   } catch (error) {
     Object.assign(report, { ok: false, error: error.message });
   }
@@ -146,7 +149,19 @@ for (const file of await readdir(join(OUT, "shots"))) {
   if (!shots.has(`shots/${file}`)) await rm(join(OUT, "shots", file));
 }
 
-await writeFile(join(OUT, "feed.json"), JSON.stringify({ generatedAt: new Date(now).toISOString(), sources: reports, items: kept }, null, 1));
+const runs = Object.entries(reports);
+const entry = {
+  at: new Date().toISOString(),
+  trigger: { schedule: "schedule", push: "change", workflow_dispatch: "manual" }[process.env.GITHUB_EVENT_NAME] ?? "manual",
+  sources: runs.length,
+  added: runs.filter(([, r]) => r.titles?.length).map(([id, r]) => ({ source: id, name: r.name, titles: r.titles })),
+  failed: runs.filter(([, r]) => !r.ok).map(([id, r]) => ({ source: id, name: r.name, error: r.error })),
+  sunk: newest.length - kept.length,
+};
+const log = [entry, ...(last.log ?? [])].slice(0, LOG_LENGTH);
+for (const [, report] of runs) delete report.titles;
+
+await writeFile(join(OUT, "feed.json"), JSON.stringify({ generatedAt: entry.at, sources: reports, items: kept, log }, null, 1));
 await writeFile(join(OUT, "state.json"), JSON.stringify(state));
 console.log(`${kept.length} items in the feed`);
 if (Object.values(reports).every((r) => !r.ok)) process.exitCode = 1;

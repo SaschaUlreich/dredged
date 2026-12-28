@@ -29,20 +29,71 @@ const filter = { feed: "", hauls: "" };
 const key = (url) => url.replace(/^https?:\/\/(www\.)?/, "").replace(/[/#]+$/, "");
 const savedUrls = new Set(saved.items.map((i) => key(i.url)));
 
-// A weight step above or below 3 moves an item by one day.
-const rank = (item) => {
-  const weights = item.sources.map((id) => sources.get(id)).filter(Boolean).map((s) => s.weight ?? s.package.weight ?? 3);
-  return Date.parse(item.time) + (Math.max(...weights, 1) - 3) * DAY;
+const store = {
+  get: (name) => { try { return localStorage.getItem(name); } catch { return null; } },
+  set: (name, value) => { try { localStorage.setItem(name, value); } catch { /* private mode */ } },
 };
-const feedItems = feed.items
+
+// What was found since the last visit comes first. Nothing counts as new on the first visit.
+const lastSeen = store.get("dredged:seen");
+const newestFind = feed.items.reduce((max, item) => (item.foundAt > max ? item.foundAt : max), "");
+if (newestFind) store.set("dredged:seen", newestFind);
+
+// Every visit draws a new order. Heavier sources and fresher items tend to come up higher.
+const draw = (item) => {
+  const weights = item.sources.map((id) => sources.get(id)).filter(Boolean).map((s) => s.weight ?? s.package.weight ?? 3);
+  const age = Math.max(0, Date.now() - Date.parse(item.time)) / DAY;
+  return Math.random() ** (1 / (Math.max(...weights, 1) * (1 + 2 / (1 + age / 3))));
+};
+
+// Keeps two items of the same source from sitting next to each other.
+function spread(list) {
+  const rest = [...list];
+  const result = [];
+  while (rest.length) {
+    const recent = result.slice(-2).map((item) => item.from);
+    const index = Math.max(0, rest.findIndex((item) => !recent.includes(item.from)));
+    result.push(...rest.splice(index, 1));
+  }
+  return result;
+}
+const drawn = feed.items
   .filter((item) => item.sources.some((id) => sources.has(id)))
   .map((item) => ({
     ...item,
     image: /^https?:/.test(item.image) ? item.image : `${FEED}${item.image}`,
     from: sources.get(item.sources.find((id) => sources.has(id))),
-    rank: rank(item),
+    isNew: Boolean(lastSeen) && item.foundAt > lastSeen,
+    draw: draw(item),
   }))
-  .sort((a, b) => Boolean(b.pin) - Boolean(a.pin) || b.rank - a.rank);
+  .sort((a, b) => b.draw - a.draw);
+const pinned = drawn.filter((item) => item.pin);
+const feedItems = [
+  ...pinned,
+  ...spread(drawn.filter((item) => !item.pin && item.isNew)),
+  ...spread(drawn.filter((item) => !item.pin && !item.isNew)),
+];
+
+// ---------- Search ----------
+
+const fold = (text) => (text ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").toLowerCase();
+const haulNames = new Map(saved.hauls.map((h) => [h.id, h.name]));
+let query = "";
+
+// Every word has to appear somewhere; hits in the title come first.
+function search(list) {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return list;
+  const inTitle = (item) => words.every((word) => fold(item.title).includes(word));
+  return list
+    .filter((item) => {
+      const names = [item.site, ...(item.hauls ?? []).map((id) => haulNames.get(id)), ...(item.sources ?? []).flatMap((id) => [sources.get(id)?.name, sources.get(id)?.package.name])];
+      const text = fold([item.title, item.text, item.url, ...names].join(" "));
+      return words.every((word) => text.includes(word));
+    })
+    .sort((a, b) => inTitle(b) - inTitle(a));
+}
+
 
 function sinks(item) {
   if (!item.sinksAt) return "";
@@ -51,7 +102,7 @@ function sinks(item) {
 }
 
 const describe = (item) =>
-  [item.from ? item.from.name : item.site, item.from && savedUrls.has(key(item.url)) ? "salvaged" : item.from && sinks(item)].filter(Boolean).join(" · ");
+  [item.isNew && "New", item.from ? item.from.name : item.site, item.from && savedUrls.has(key(item.url)) ? "salvaged" : item.from && sinks(item)].filter(Boolean).join(" · ");
 
 function open(item) {
   $("detail-image").src = item.image;
@@ -107,6 +158,8 @@ function grid() {
 
 const empty = (text, hint) => $("view").replaceChildren(el("p", { className: "empty" }, text, el("small", { textContent: hint })));
 
+const nothing = () => empty(`Nothing found for “${query}”.`, "Search covers titles, descriptions, sources and hauls.");
+
 function filters(view, options) {
   $("filters").replaceChildren(
     ...(options.length ? [{ id: "", name: "All" }, ...options] : []).map(({ id, name }) => {
@@ -121,13 +174,20 @@ const views = {
   feed() {
     filters("feed", [...packages.values()].filter((p) => feedItems.some((i) => i.sources.some((id) => sources.get(id)?.package === p))));
     items = feedItems.filter((i) => !filter.feed || i.sources.some((id) => sources.get(id)?.package.id === filter.feed));
+    if (query) {
+      // Finds that already sank out of the feed are still in the hauls.
+      const inFeed = new Set(feedItems.map((i) => key(i.url)));
+      items = search([...items, ...(filter.feed ? [] : saved.items.filter((i) => !inFeed.has(key(i.url))))]);
+    }
     if (items.length) return grid();
+    if (query) return nothing();
     empty("Nothing dredged up yet.", feed.missing ? "The first run has not finished. Try again in a few minutes." : "Add sources with the plugin.");
   },
   hauls() {
     filters("hauls", saved.hauls);
-    items = saved.items.filter((i) => !filter.hauls || i.hauls.includes(filter.hauls));
+    items = search(saved.items.filter((i) => !filter.hauls || i.hauls.includes(filter.hauls)));
     if (items.length) return grid();
+    if (query) return nothing();
     empty("No hauls yet.", "Open any page and salvage it with the Dredged plugin.");
   },
   sources() {
@@ -144,7 +204,27 @@ const views = {
         el("h2", { textContent: pack.name }),
         el("ul", {}, ...pack.sources.map((source) =>
           el("li", {}, el("a", { href: web(source.url), target: "_blank", rel: "noopener noreferrer", textContent: source.name }), status(source)))),
-      ]), feed.generatedAt && el("p", { className: "meta", textContent: `Last run: ${new Date(feed.generatedAt).toLocaleString("de-AT")}` })),
+      ])),
+    );
+  },
+  log() {
+    filters("log", []);
+    if (!feed.log?.length) return empty("No runs logged yet.", "The dredger pulls every three hours.");
+    const reasons = { schedule: "Scheduled", change: "After a change", manual: "Started by hand" };
+    $("view").replaceChildren(
+      el("ol", { className: "log" }, ...feed.log.map((run) => {
+        const total = run.added.reduce((sum, s) => sum + s.titles.length, 0);
+        const lines = [
+          total ? el("p", { textContent: `${total} new ${total === 1 ? "find" : "finds"}` }) : el("p", { className: "quiet", textContent: "Nothing new" }),
+          ...run.added.map((s) => el("p", { className: "quiet", textContent: `${s.name}: ${s.titles.join(", ")}` })),
+          ...run.failed.map((s) => el("p", { className: "failed", textContent: `${s.name}: ${s.error}` })),
+          run.sunk && el("p", { className: "quiet", textContent: `${run.sunk} sunk` }),
+        ];
+        const at = new Date(run.at);
+        const time = el("time", { dateTime: run.at }, at.toLocaleString("de-AT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }),
+          el("small", { textContent: `${reasons[run.trigger] ?? run.trigger}, ${run.sources} sources` }));
+        return el("li", {}, time, el("div", {}, ...lines.filter(Boolean)));
+      })),
     );
   },
 };
@@ -159,9 +239,40 @@ function render() {
   views[view]();
 }
 
+function ago(date) {
+  const minutes = Math.floor((Date.now() - Date.parse(date)) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 48 * 60) return `${Math.floor(minutes / 60)} h ago`;
+  return `${Math.floor(minutes / 1440)} days ago`;
+}
+const showPulled = () => ($("pulled").textContent = feed.generatedAt ? `Last pulled ${ago(feed.generatedAt)}` : "");
+showPulled();
+setInterval(showPulled, 60_000);
+
+let typing;
+$("search").addEventListener("input", () => {
+  clearTimeout(typing);
+  typing = setTimeout(() => {
+    query = $("search").value.trim();
+    if (["feed", "hauls"].includes(currentView())) render();
+    else if (query) location.hash = "#feed";
+  }, 120);
+});
+$("search").form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  $("search").blur();
+});
+addEventListener("keydown", (event) => {
+  if (event.key === "/" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !$("detail").open) {
+    event.preventDefault();
+    $("search").focus();
+  }
+});
+
 addEventListener("hashchange", () => {
   render();
   scrollTo(0, 0);
 });
-addEventListener("resize", () => currentView() !== "sources" && items.length && wanted() !== columns && grid());
+addEventListener("resize", () => ["feed", "hauls"].includes(currentView()) && items.length && wanted() !== columns && grid());
 render();

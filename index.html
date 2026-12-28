@@ -14,13 +14,21 @@
   <body>
     <header class="top">
       <h1><a href="#feed">Dredged</a></h1>
+      <form class="search" role="search">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
+        <input id="search" type="search" placeholder="Search" aria-label="Search feed and hauls" autocomplete="off" spellcheck="false" />
+      </form>
       <nav aria-label="Main">
         <a href="#feed">Feed</a>
         <a href="#hauls">Hauls</a>
         <a href="#sources">Sources</a>
+        <a href="#log">Log</a>
       </nav>
     </header>
-    <div class="filters" id="filters" role="group" aria-label="Filter"></div>
+    <div class="bar">
+      <div class="filters" id="filters" role="group" aria-label="Filter"></div>
+      <a class="pulled" id="pulled" href="#log"></a>
+    </div>
     <main id="view" aria-live="polite"></main>
 
     <dialog id="detail" aria-labelledby="detail-title">
