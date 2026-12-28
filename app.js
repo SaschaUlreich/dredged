@@ -102,7 +102,7 @@ function sinks(item) {
 }
 
 // The date of the page itself, never of the pull. Unknown dates stay empty.
-const VERBS = { published: "Published", updated: "Last updated", uploaded: "Image uploaded" };
+const VERBS = { published: "Published", updated: "Last updated" };
 function stamp(item) {
   const date = new Date(item.date ?? NaN);
   if (Number.isNaN(date.getTime())) return null;

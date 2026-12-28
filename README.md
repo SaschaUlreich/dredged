@@ -17,7 +17,7 @@ Good things from the bottom of the internet. A personal, image-first feed withou
 - Every item has an image: from the feed, from the page, or a screenshot.
 - `robots.txt` is respected.
 
-The time under an item is the date of the page: published, otherwise last updated (metadata, sitemap, server), otherwise the upload of its image.
+The time under an item is the date of the page: published, otherwise last updated (metadata, sitemap, server). If the page gives no date away, it stays empty.
 
 The log tab lists the last 80 runs: when, why, what was found and what failed.
 

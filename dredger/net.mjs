@@ -5,7 +5,7 @@ const USER_AGENT = `Mozilla/5.0 (compatible; ${AGENT}/0.1; +https://github.com/S
 const TIMEOUT = 25_000;
 const robots = new Map();
 
-async function request(url, accept) {
+async function request(url, accept, retry = true) {
   try {
     return await fetch(url, {
       headers: { "user-agent": USER_AGENT, accept, "accept-language": "en,de;q=0.8" },
@@ -13,6 +13,10 @@ async function request(url, accept) {
       redirect: "follow",
     });
   } catch (error) {
+    if (retry) {
+      await new Promise((done) => setTimeout(done, 4000));
+      return request(url, accept, false);
+    }
     const reason = error.name === "TimeoutError" ? "no answer" : error.cause?.code || error.cause?.message || error.message;
     throw Object.assign(new Error(`${new URL(url).hostname} unreachable (${reason})`), { unreachable: true });
   }
@@ -49,5 +53,5 @@ export async function getText(url) {
 export async function getImage(url) {
   const res = await request(url, "image/avif,image/webp,image/*,*/*;q=0.8");
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return { data: Buffer.from(await res.arrayBuffer()), modified: res.headers.get("last-modified") };
+  return Buffer.from(await res.arrayBuffer());
 }

@@ -17,7 +17,7 @@ const FIRST_RUN = 3; // items taken from a source that was just added
 const PER_RUN = 8; // new items per source and run
 const MAX_TRIES = 3;
 const LOG_LENGTH = 80; // about ten days of runs
-const RULES = 5; // raise it when covers or texts are picked differently: the feed is then rebuilt
+const RULES = 6; // raise it when covers, texts or dates are picked differently: items are then read again
 const now = Date.now();
 
 const readJson = async (path, fallback) => {
@@ -34,10 +34,8 @@ const idOf = (url) => createHash("sha1").update(key(url)).digest("hex").slice(0,
 
 const { packages } = JSON.parse(await readFile(SOURCES, "utf8"));
 const stored = await readJson(join(OUT, "state.json"), {});
-const current = stored.rules === RULES;
-const last = await readJson(join(OUT, "feed.json"), { items: [] });
-const previous = current ? last : { items: [] };
-const state = current ? stored : { rules: RULES, seen: {}, tries: {} };
+const previous = await readJson(join(OUT, "feed.json"), { items: [] });
+const state = { seen: stored.seen ?? {}, tries: stored.tries ?? {} };
 await mkdir(join(OUT, "shots"), { recursive: true });
 
 const sources = packages.flatMap((pack) => pack.sources.map((source) => ({ ...source, package: pack.id })));
@@ -50,6 +48,16 @@ for (const item of previous.items) {
 }
 for (const id of Object.keys(state.seen)) if (!known.has(id)) delete state.seen[id];
 
+async function read(entry, source, id) {
+  const others = [...items.values()].filter((i) => i.id !== id && i.sources.includes(source.id));
+  const { shot, ...details } = await enrich(entry, new Set(others.map((i) => i.image)));
+  if (shot) {
+    details.image = `shots/${id}.webp`;
+    await writeFile(join(OUT, details.image), shot);
+  }
+  return { ...details, rules: RULES };
+}
+
 async function add(entry, source, time) {
   const id = idOf(entry.url);
   const existing = items.get(id);
@@ -57,11 +65,7 @@ async function add(entry, source, time) {
     if (!existing.sources.includes(source.id)) existing.sources.push(source.id);
     return existing;
   }
-  const { shot, ...details } = await enrich(entry, new Set([...items.values()].filter((i) => i.sources.includes(source.id)).map((i) => i.image)));
-  if (shot) {
-    details.image = `shots/${id}.webp`;
-    await writeFile(join(OUT, details.image), shot);
-  }
+  const details = await read(entry, source, id);
   const item = {
     id,
     url: entry.url,
@@ -81,6 +85,13 @@ async function run(source) {
     const { method, entries } = await findEntries(source);
     const unique = [...new Map(entries.map((e) => [key(e.url), e])).values()];
     if (!unique.length) throw new Error("no entries found");
+
+    const listed = new Map(unique.map((e) => [idOf(e.url), e]));
+    for (const item of [...items.values()].filter((i) => i.sources[0] === source.id && i.rules !== RULES)) {
+      // The old version stays until the new one has been read.
+      const entry = listed.get(item.id) ?? { url: item.url, title: item.title };
+      await read(entry, source, item.id).then((details) => Object.assign(item, details), () => {});
+    }
 
     const first = !state.seen[source.id];
     const seen = new Set(state.seen[source.id] ?? []);
@@ -158,7 +169,7 @@ const entry = {
   failed: runs.filter(([, r]) => !r.ok).map(([id, r]) => ({ source: id, name: r.name, error: r.error })),
   sunk: newest.length - kept.length,
 };
-const log = [entry, ...(last.log ?? [])].slice(0, LOG_LENGTH);
+const log = [entry, ...(previous.log ?? [])].slice(0, LOG_LENGTH);
 for (const [, report] of runs) delete report.titles;
 
 await writeFile(join(OUT, "feed.json"), JSON.stringify({ generatedAt: entry.at, sources: reports, items: kept, log }, null, 1));

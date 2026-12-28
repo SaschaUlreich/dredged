@@ -59,12 +59,11 @@ function bodyImages($, base) {
 
 // Loads the image and accepts it only if it is big enough and not a strip.
 async function probe(url, minWidth) {
-  const { data, modified } = await getImage(url);
-  const { width, height, pages, pageHeight, format } = await sharp(data).metadata();
+  const { width, height, pages, pageHeight, format } = await sharp(await getImage(url)).metadata();
   const h = pages > 1 ? pageHeight ?? height : height;
   const ratio = width / h;
   if (format === "svg" || width < minWidth || ratio > 3 || ratio < 1 / 3) return null;
-  return { image: url, width, height: h, uploaded: iso(modified) };
+  return { image: url, width, height: h };
 }
 
 // taken: images that other entries of the source already use, such as the photo of an author.
@@ -101,10 +100,18 @@ async function pageDate($, page) {
   const award = /(^|\.)awwwards\.com$/.test(new URL(page.url).hostname) &&
     $("body").text().match(/Site of the Day\s*[-–]\s*([A-Z][a-z]+ \d{1,2}, \d{4})/)?.[1];
 
-  const published = [award && `${award} UTC`, meta("article:published_time", "datePublished", "date", "dcterms.created"), inData("datePublished"), $("time[datetime]").first().attr("datetime")];
+  // Many sites ship their content as JSON inside the page. Only a date that is
+  // the same everywhere certainly belongs to this page and not to a related one.
+  const embedded = (names) => {
+    const found = [...page.text.matchAll(new RegExp(`\\\\*"(?:${names})\\\\*"\\s*:\\s*\\\\*"(\\d{4}-\\d\\d-\\d\\d[^"\\\\]*)`, "g"))].map((m) => m[1]);
+    return new Set(found).size === 1 ? found[0] : null;
+  };
+
+  const published = [award && `${award} UTC`, meta("article:published_time", "datePublished", "date", "dcterms.created"), inData("datePublished"), $("time[datetime]").first().attr("datetime"), embedded("postDate|publishDate|publishedAt|published_at|firstPublishedAt|publishedDate|date_published")];
   const updated = [
     meta("article:modified_time", "og:updated_time", "dateModified", "last-modified", "dcterms.modified"),
     inData("dateModified"),
+    embedded("dateUpdated|updatedAt|updated_at|modifiedAt|_updatedAt"),
     (await sitemapDates(page.url)).get(page.url.split(/[?#]/)[0].replace(/\/$/, "")),
     // Pages built on request always claim to be brand new.
     Date.now() - Date.parse(page.modified) > 86_400_000 && page.modified,
@@ -157,8 +164,6 @@ export async function enrich(entry, taken = new Set()) {
     });
     cover = { shot: shot.data, width: shot.width, height: shot.height };
   }
-  const { uploaded, ...image } = cover;
-  if (!done.date && uploaded) Object.assign(done, { date: uploaded, dateKind: "uploaded" });
   if (!done.title) throw new Error("no title");
-  return { ...done, title: shorten(done.title, 140), text: shorten(done.text), ...image };
+  return { ...done, title: shorten(done.title, 140), text: shorten(done.text), ...cover };
 }
