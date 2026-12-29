@@ -8,8 +8,8 @@ let browser;
 
 async function open(url) {
   await assertAllowed(url);
-  browser ??= await puppeteer.launch({ executablePath: CHROME, args: ["--no-sandbox", "--hide-scrollbars"] });
-  const page = await browser.newPage();
+  browser ??= puppeteer.launch({ executablePath: CHROME, args: ["--no-sandbox", "--hide-scrollbars", "--mute-audio", "--enable-unsafe-swiftshader"] });
+  const page = await (await browser).newPage();
   await page.setViewport({ width: 1280, height: 800 });
   try {
     const res = await page.goto(url, { waitUntil: "networkidle2", timeout: 30_000 }).catch((error) => {
@@ -47,7 +47,7 @@ export async function compress(input, limit = SHOT_LIMIT) {
   throw new Error("could not compress screenshot");
 }
 
-export async function screenshot(url) {
+export async function screenshot(url, { settle = 1500 } = {}) {
   const page = await open(url);
   try {
     // Hides the usual consent layers; nothing is accepted or clicked.
@@ -56,13 +56,19 @@ export async function screenshot(url) {
         #usercentrics-cmp-ui,.cky-consent-container,.cc-window,#cookie-law-info-bar,#BorlabsCookieBox,
         [id*="cookie" i][class*="banner" i],[class*="cookie-banner" i],[class*="cookie-consent" i]{display:none!important}`,
     }).catch(() => {});
-    await new Promise((done) => setTimeout(done, 1500));
-    return await compress(await page.screenshot({ type: "png" }));
+    // Loading screens are one flat color. Give them two more chances to go away.
+    for (let attempt = 0; ; attempt++) {
+      await new Promise((done) => setTimeout(done, settle));
+      const shot = await page.screenshot({ type: "png" });
+      const { channels } = await sharp(shot).resize(64).removeAlpha().stats();
+      if (Math.max(...channels.map((c) => c.stdev)) > 9) return await compress(shot);
+      if (attempt === 2) throw new Error("page stayed empty");
+    }
   } finally {
     await page.close();
   }
 }
 
 export async function closeBrowser() {
-  await browser?.close();
+  await (await browser)?.close();
 }

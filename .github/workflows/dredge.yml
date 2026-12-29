@@ -8,6 +8,7 @@ on:
     paths:
       - data/sources.json
       - dredger/**
+      - data/kinds.json
       - extension/links.js
       - .github/workflows/dredge.yml
   workflow_dispatch:

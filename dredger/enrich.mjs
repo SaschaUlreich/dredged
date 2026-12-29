@@ -3,7 +3,8 @@ import * as cheerio from "cheerio";
 import sharp from "sharp";
 import "../extension/links.js";
 import { iso, sitemapDates } from "./find.mjs";
-import { getImage, getText } from "./net.mjs";
+import { getImage, getPage, getText } from "./net.mjs";
+import { findParts, measureParts } from "./parts.mjs";
 import { screenshot } from "./browser.mjs";
 
 const { normalize } = globalThis.DredgedLinks;
@@ -133,17 +134,23 @@ export async function enrich(entry, taken = new Set()) {
   }
 
   let pageError = null;
-  if (!cover || !done.title || !done.text || !done.date) {
+  let parts = [];
+  let visit = null;
+  {
     try {
-      const page = await getText(entry.url);
+      const page = await getPage(entry.url);
       const $ = cheerio.load(page.text);
       const domain = new URL(page.url).hostname.replace(/^www\./, "").split(".")[0];
       const siteName = $('meta[property="og:site_name"]').attr("content") || domain;
       const pageTitle = cleanTitle($('meta[property="og:title"]').attr("content") || $("title").text() || $("h1").first().text(), siteName, domain);
-      if (!entry.date) done.title = pageTitle || done.title;
+      if (!entry.date && !entry.listed) done.title = pageTitle || done.title;
       done.title ||= pageTitle;
       done.text ||= $('meta[property="og:description"]').attr("content") || $('meta[name="description"]').attr("content") || "";
       if (!done.date) Object.assign(done, await pageDate($, page));
+      if (!entry.listed) parts = findParts(page.text, page.url);
+      // Galleries of websites link to the real thing in their headline.
+      const link = $("h1 a[href^='http']").toArray().map((a) => normalize($(a).attr("href"), page.url)).find((u) => u && u.hostname !== new URL(page.url).hostname);
+      visit = link?.href ?? null;
       if (!cover) {
         const own = metaImage($, page.url);
         const generic = own ? await siteImage(page.url) : null;
@@ -165,5 +172,5 @@ export async function enrich(entry, taken = new Set()) {
     cover = { shot: shot.data, width: shot.width, height: shot.height };
   }
   if (!done.title) throw new Error("no title");
-  return { ...done, title: shorten(done.title, 140), text: shorten(done.text), ...cover };
+  return { ...done, title: shorten(done.title, 140), text: shorten(done.text), ...cover, parts: await measureParts(parts), visit, incomplete: Boolean(pageError) };
 }

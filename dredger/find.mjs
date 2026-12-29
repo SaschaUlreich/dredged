@@ -4,6 +4,7 @@ import { XMLParser } from "fast-xml-parser";
 import "../extension/links.js";
 import { getText, robotsFor } from "./net.mjs";
 import { renderHtml } from "./browser.mjs";
+import { bestSource } from "./parts.mjs";
 
 const { groupLinks, normalize } = globalThis.DredgedLinks;
 const xml = new XMLParser({
@@ -66,7 +67,7 @@ export function parseFeed(text, feedUrl) {
   });
 }
 
-function linksIn(html, url, match) {
+function linksIn(html, url, match, kind) {
   const $ = cheerio.load(html);
   const links = $("a[href]").toArray().map((a) => ({
     href: $(a).attr("href"),
@@ -74,14 +75,30 @@ function linksIn(html, url, match) {
   }));
   const groups = groupLinks(links, url);
   const group = match ? groups.find((g) => g.prefix === match) : groups[0];
-  return (group?.links ?? []).map(({ url: href, text }) => ({ url: href, title: text }));
+  const entries = (group?.links ?? []).map(({ url: href, text }) => ({ url: href, title: text }));
+  if (!kind) return entries;
+
+  // A collection of business cards shows the business card itself in the list.
+  const images = new Map();
+  $("a[href]").each((_, a) => {
+    const href = normalize($(a).attr("href"), url);
+    if (!href) return;
+    href.search = "";
+    if (images.has(href.href)) return;
+    const img = $(a).find("img").first().length ? $(a).find("img").first() : $(a).closest("article,li,figure").find("img").first();
+    const src = img.length ? bestSource(img, url) : null;
+    if (src) images.set(href.href, { image: src, title: img.attr("alt") });
+  });
+  return entries
+    .filter((entry) => images.has(entry.url))
+    .map((entry) => ({ ...entry, ...images.get(entry.url), url: `${entry.url}#${kind}`, listed: true }));
 }
 
 async function fromPage(source, page) {
-  const found = page ? linksIn(page.text, page.url, source.match) : [];
+  const found = page ? linksIn(page.text, page.url, source.match, source.kind) : [];
   if (found.length >= 3) return { method: "links", entries: found };
   // Many studio sites build their lists with JavaScript.
-  const rendered = linksIn(await renderHtml(source.url), source.url, source.match);
+  const rendered = linksIn(await renderHtml(source.url), source.url, source.match, source.kind);
   return rendered.length > found.length
     ? { method: "links (rendered)", entries: rendered }
     : { method: "links", entries: found };

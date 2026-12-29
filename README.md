@@ -22,6 +22,10 @@ The time under an item is the date of the page: published, otherwise last update
 
 The log tab lists the last 80 runs: when, why, what was found and what failed.
 
+## Single images
+
+Every project is also taken apart: captions, alt texts, file names and headings tell what an image shows. `data/kinds.json` holds the words for each kind in English and German and can be extended freely. For sources with `hero`, the first screen of the real website is photographed. The page shows these images between the projects, as filters, and in the search.
+
 ## A source in `data/sources.json`
 
 | Field | Meaning |
@@ -30,6 +34,8 @@ The log tab lists the last 80 runs: when, why, what was found and what failed.
 | `match` | For `page`: only links directly below this path, e.g. `/work/` |
 | `weight` | 1 to 5, overrides the weight of the package |
 | `keep` | How many of the newest entries stay in the feed, overrides the general number |
+| `kind` | For lists that only show one kind, e.g. `business-card`: the image in the list becomes the item |
+| `hero` | Photograph the first screen of the linked websites |
 | `pin` | How many of the newest entries always stay on top |
 
 ## Save from the feed

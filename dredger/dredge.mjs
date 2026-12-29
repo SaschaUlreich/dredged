@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { closeBrowser } from "./browser.mjs";
+import { closeBrowser, screenshot } from "./browser.mjs";
 import { enrich } from "./enrich.mjs";
 import { findEntries } from "./find.mjs";
 
@@ -13,7 +13,8 @@ const SOURCES = process.env.SOURCES || join(ROOT, "data/sources.json");
 const DAY = 86_400_000;
 const MAX_TRIES = 3;
 const LOG_LENGTH = 80; // about ten days of runs
-const RULES = 6; // raise it when covers, texts or dates are picked differently: items are then read again
+const HEROES_PER_RUN = 45;
+const RULES = 7; // raise it when covers, texts or dates are picked differently: items are then read again
 const now = Date.now();
 
 const readJson = async (path, fallback) => {
@@ -50,12 +51,14 @@ for (const id of Object.keys(state.seen)) if (!known.has(id)) delete state.seen[
 
 async function read(entry, source, id) {
   const others = [...items.values()].filter((i) => i.id !== id && i.sources.includes(source.id));
-  const { shot, ...details } = await enrich(entry, new Set(others.map((i) => i.image)));
+  const { shot, incomplete, ...details } = await enrich(entry, new Set(others.map((i) => i.image)));
   if (shot) {
     details.image = `shots/${id}.webp`;
     await writeFile(join(OUT, details.image), shot);
   }
-  return { ...details, rules: RULES };
+  if (source.kind) details.kinds = [source.kind];
+  // Without its page the single images are missing, so it is read again next time.
+  return { ...details, rules: incomplete ? RULES - 0.5 : RULES };
 }
 
 async function add(entry, source, time) {
@@ -145,11 +148,35 @@ async function run(source) {
   return [source.id, report];
 }
 
-const reports = {};
-for (const source of sources) {
-  const [id, report] = await run(source);
-  reports[id] = report;
-}
+// Different sites at the same time, the same site one after the other.
+const hosts = Map.groupBy(sources, (source) => new URL(source.url).hostname);
+const results = new Map();
+await Promise.all([...hosts.values()].map(async (group) => {
+  for (const source of group) results.set(...(await run(source)));
+}));
+const reports = Object.fromEntries(sources.map((source) => [source.id, results.get(source.id)]));
+
+// Photographs the first screen of the real websites.
+const withHero = new Set(sources.filter((source) => source.hero).map((source) => source.id));
+const heroes = [...items.values()]
+  .filter((item) => item.visit && !item.hero && item.sources.some((id) => withHero.has(id)))
+  .slice(0, HEROES_PER_RUN);
+let taken = 0;
+await Promise.all([1, 2, 3].map(async () => {
+  for (let item = heroes.shift(); item; item = heroes.shift()) {
+    try {
+      const shot = await screenshot(item.visit, { settle: 6000 });
+      const image = `shots/${item.id}-hero.webp`;
+      await writeFile(join(OUT, image), shot.data);
+      item.hero = { image, kinds: ["hero"], label: "", width: shot.width, height: shot.height };
+      taken++;
+    } catch (error) {
+      console.log(`      - hero ${item.visit}: ${error.message}`);
+      item.hero = { image: null };
+    }
+  }
+}));
+console.log(`${taken} hero sections`);
 await closeBrowser();
 
 const newest = [...items.values()].sort((a, b) => b.time.localeCompare(a.time));
@@ -162,7 +189,7 @@ const kept = newest.filter((item) => {
   return safe || sinksAt > now;
 });
 
-const shots = new Set(kept.map((item) => item.image));
+const shots = new Set(kept.flatMap((item) => [item.image, item.hero?.image]));
 for (const file of await readdir(join(OUT, "shots"))) {
   if (!shots.has(`shots/${file}`)) await rm(join(OUT, "shots", file));
 }
@@ -181,5 +208,5 @@ for (const [, report] of runs) delete report.titles;
 
 await writeFile(join(OUT, "feed.json"), JSON.stringify({ generatedAt: entry.at, sources: reports, items: kept, log }, null, 1));
 await writeFile(join(OUT, "state.json"), JSON.stringify(state));
-console.log(`${kept.length} items in the feed`);
+console.log(`${kept.length} items, ${kept.reduce((sum, item) => sum + (item.parts?.length ?? 0), 0)} named images in the feed`);
 if (Object.values(reports).every((r) => !r.ok)) process.exitCode = 1;

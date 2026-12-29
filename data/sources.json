@@ -1,6 +1,6 @@
 {
   "settings": {
-    "keep": 12,
+    "keep": 20,
     "newPerRun": 10,
     "sinkAfterDays": 10
   },
@@ -14,7 +14,8 @@
           "id": "awwwards-site-of-the-day",
           "name": "Site of the Day",
           "url": "https://feeds.feedburner.com/awwwards-sites-of-the-day",
-          "type": "feed"
+          "type": "feed",
+          "hero": true
         },
         {
           "id": "awwwards-site-of-the-month",
@@ -22,7 +23,8 @@
           "url": "https://www.awwwards.com/websites/sites_of_the_month/",
           "type": "page",
           "match": "/sites/",
-          "pin": 1
+          "pin": 1,
+          "hero": true
         },
         {
           "id": "awwwards-site-of-the-year",
@@ -30,7 +32,22 @@
           "url": "https://www.awwwards.com/websites/sites_of_the_year/",
           "type": "page",
           "match": "/sites/",
-          "pin": 1
+          "pin": 1,
+          "hero": true
+        }
+      ]
+    },
+    {
+      "id": "web",
+      "name": "Web",
+      "weight": 3,
+      "sources": [
+        {
+          "id": "siteinspire",
+          "name": "Siteinspire",
+          "url": "https://www.siteinspire.com/websites",
+          "type": "page",
+          "hero": true
         }
       ]
     },
@@ -44,6 +61,24 @@
           "name": "Creative Boom",
           "url": "https://www.creativeboom.com/feed/",
           "type": "feed"
+        },
+        {
+          "id": "bpo",
+          "name": "BP&O",
+          "url": "https://bpando.org/feed/",
+          "type": "feed"
+        },
+        {
+          "id": "mindsparkle",
+          "name": "Mindsparkle",
+          "url": "https://mindsparklemag.com/feed/",
+          "type": "feed"
+        },
+        {
+          "id": "the-brand-identity",
+          "name": "The Brand Identity",
+          "url": "https://the-brandidentity.com/feed",
+          "type": "page"
         }
       ]
     },
@@ -86,6 +121,121 @@
           "url": "https://moodley.com/en/insights",
           "type": "page",
           "match": "/en/insights/"
+        }
+      ]
+    },
+    {
+      "id": "collections",
+      "name": "Collections",
+      "weight": 2,
+      "sources": [
+        {
+          "id": "bpo-business-cards",
+          "name": "BP&O Business Cards",
+          "url": "https://bpando.org/collections/business-cards/",
+          "type": "page",
+          "match": "/*/*/*/",
+          "kind": "business-card",
+          "keep": 24
+        },
+        {
+          "id": "bpo-posters",
+          "name": "BP&O Posters",
+          "url": "https://bpando.org/collections/posters/",
+          "type": "page",
+          "match": "/*/*/*/",
+          "kind": "poster",
+          "keep": 14
+        },
+        {
+          "id": "bpo-stationery",
+          "name": "BP&O Stationery",
+          "url": "https://bpando.org/collections/stationery/",
+          "type": "page",
+          "match": "/*/*/*/",
+          "kind": "stationery",
+          "keep": 14
+        },
+        {
+          "id": "bpo-signage",
+          "name": "BP&O Signage",
+          "url": "https://bpando.org/collections/signage/",
+          "type": "page",
+          "match": "/*/*/*/",
+          "kind": "signage",
+          "keep": 14
+        },
+        {
+          "id": "bpo-merchandise",
+          "name": "BP&O Merchandise",
+          "url": "https://bpando.org/collections/merchandise/",
+          "type": "page",
+          "match": "/*/*/*/",
+          "kind": "merch",
+          "keep": 14
+        },
+        {
+          "id": "bpo-menu-design",
+          "name": "BP&O Menus",
+          "url": "https://bpando.org/collections/menu-design/",
+          "type": "page",
+          "match": "/*/*/*/",
+          "kind": "menu",
+          "keep": 14
+        },
+        {
+          "id": "bpo-can-design",
+          "name": "BP&O Cans",
+          "url": "https://bpando.org/collections/can-design/",
+          "type": "page",
+          "match": "/*/*/*/",
+          "kind": "packaging",
+          "keep": 14
+        },
+        {
+          "id": "bpo-coffee-packaging",
+          "name": "BP&O Coffee",
+          "url": "https://bpando.org/collections/coffee-packaging/",
+          "type": "page",
+          "match": "/*/*/*/",
+          "kind": "packaging",
+          "keep": 14
+        },
+        {
+          "id": "bpo-vehicle-livery-design",
+          "name": "BP&O Vehicles",
+          "url": "https://bpando.org/collections/vehicle-livery-design/",
+          "type": "page",
+          "match": "/*/*/*/",
+          "kind": "vehicle",
+          "keep": 14
+        },
+        {
+          "id": "bpo-newsprint",
+          "name": "BP&O Newsprint",
+          "url": "https://bpando.org/collections/newsprint/",
+          "type": "page",
+          "match": "/*/*/*/",
+          "kind": "editorial",
+          "keep": 14
+        },
+        {
+          "id": "bpo-logotype",
+          "name": "BP&O Logotypes",
+          "url": "https://bpando.org/collections/logotype/",
+          "type": "page",
+          "match": "/*/*/*/",
+          "kind": "logo",
+          "keep": 14
+        },
+        {
+          "id": "bpo-interiors-spaces",
+          "name": "BP&O Interiors",
+          "url": "https://bpando.org/collections/interiors-spaces/",
+          "type": "page",
+          "match": "/*/*/*/",
+          "kind": "space",
+          "keep": 14
         }
       ]
     }

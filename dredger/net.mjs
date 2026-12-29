@@ -5,17 +5,17 @@ const USER_AGENT = `Mozilla/5.0 (compatible; ${AGENT}/0.1; +https://github.com/S
 const TIMEOUT = 25_000;
 const robots = new Map();
 
-async function request(url, accept, retry = true) {
+async function request(url, accept, retry = true, extra = {}) {
   try {
     return await fetch(url, {
-      headers: { "user-agent": USER_AGENT, accept, "accept-language": "en,de;q=0.8" },
+      headers: { "user-agent": USER_AGENT, accept, "accept-language": "en,de;q=0.8", ...extra },
       signal: AbortSignal.timeout(TIMEOUT),
       redirect: "follow",
     });
   } catch (error) {
     if (retry) {
       await new Promise((done) => setTimeout(done, 4000));
-      return request(url, accept, false);
+      return request(url, accept, false, extra);
     }
     const reason = error.name === "TimeoutError" ? "no answer" : error.cause?.code || error.cause?.message || error.message;
     throw Object.assign(new Error(`${new URL(url).hostname} unreachable (${reason})`), { unreachable: true });
@@ -43,6 +43,13 @@ export async function assertAllowed(url) {
   if (rules.isAllowed(url, AGENT) === false) throw new Error("blocked by robots.txt");
 }
 
+const pages = new Map();
+export function getPage(url) {
+  const address = url.split("#")[0];
+  if (!pages.has(address)) pages.set(address, getText(address));
+  return pages.get(address);
+}
+
 export async function getText(url) {
   await assertAllowed(url);
   const res = await request(url, "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
@@ -54,4 +61,18 @@ export async function getImage(url) {
   const res = await request(url, "image/avif,image/webp,image/*,*/*;q=0.8");
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return Buffer.from(await res.arrayBuffer());
+}
+
+// The first part of an image is enough to know its size.
+export async function getImageHead(url, limit = 96 * 1024) {
+  const res = await request(url, "image/webp,image/*,*/*;q=0.8", false, { range: `bytes=0-${limit - 1}` });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of res.body) {
+    chunks.push(chunk);
+    size += chunk.length;
+    if (size >= limit) break;
+  }
+  return Buffer.concat(chunks);
 }

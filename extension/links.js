@@ -36,7 +36,9 @@
       const segments = path.split("/").filter(Boolean);
       if (segments.some((s) => SKIP_SEGMENT.test(s))) continue;
 
-      const prefix = segments.length > 1 ? `/${segments.slice(0, -1).join("/")}/` : "/";
+      // Numbers become *, so that /2026/12/17/title and /2026/11/02/title are one group.
+      const folder = segments.slice(0, -1).map((s) => (/^\d+$/.test(s) ? "*" : s));
+      const prefix = folder.length ? `/${folder.join("/")}/` : "/";
       if (!groups.has(prefix)) groups.set(prefix, new Map());
       const entries = groups.get(prefix);
       const label = (text || "").replace(/\s+/g, " ").trim();

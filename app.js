@@ -32,15 +32,17 @@ const connect = (token) => new Repo({ token, repo: "SaschaUlreich/dredged", bran
 let repo = store.get("dredged:token") ? connect(store.get("dredged:token")) : null;
 const readHauls = () => (repo ? repo.read("data/hauls.json").catch(() => get(`${MAIN}data/hauls.json`)) : get(`${MAIN}data/hauls.json`));
 
-const [feed, firstHauls, config] = await Promise.all([
+const [feed, firstHauls, config, { kinds }] = await Promise.all([
   get(`${FEED}feed.json`).catch(() => ({ items: [], sources: {}, missing: true })),
   readHauls().catch(() => ({ hauls: [], items: [] })),
   get(`${MAIN}data/sources.json`).catch(() => ({ packages: [] })),
+  get(`${MAIN}data/kinds.json`).catch(() => ({ kinds: [] })),
 ]);
 
 const packages = new Map(config.packages.map((p) => [p.id, p]));
 const sources = new Map(config.packages.flatMap((p) => p.sources.map((s) => [s.id, { ...s, package: p }])));
-const filter = { feed: "", hauls: "" };
+const kindById = new Map(kinds.map((kind) => [kind.id, kind]));
+const filter = { feed: "", hauls: "", kind: "" };
 
 const key = (url) => url.replace(/^https?:\/\/(www\.)?/, "").replace(/[/#]+$/, "");
 let saved = { hauls: [], items: [] };
@@ -64,6 +66,30 @@ setSaved(firstHauls);
 const lastSeen = store.get("dredged:seen");
 const newestFind = feed.items.reduce((max, item) => (item.foundAt > max ? item.foundAt : max), "");
 if (newestFind) store.set("dredged:seen", newestFind);
+
+// How often a card was really on screen. Unseen things come first, so a refresh brings something new.
+const seenCount = JSON.parse(store.get("dredged:views") ?? "{}");
+const timesSeen = (url) => seenCount[key(url)] ?? 0;
+const pending = new Map();
+let writing = 0;
+const watcher = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) {
+    clearTimeout(pending.get(target));
+    if (!isIntersecting) continue;
+    pending.set(target, setTimeout(() => {
+      watcher.unobserve(target);
+      const item = cards.get(target)?.item;
+      if (!item) return;
+      const id = key(item.url);
+      const count = (seenCount[id] ?? 0) + 1;
+      delete seenCount[id]; // newest entries at the end, the oldest are dropped
+      seenCount[id] = count;
+      clearTimeout(writing);
+      writing = setTimeout(() => store.set("dredged:views", JSON.stringify(Object.fromEntries(Object.entries(seenCount).slice(-3000)))), 400);
+    }, 900));
+  }
+}, { threshold: 0.6 });
+const cards = new Map(); // every visible card with its item
 
 // Every visit draws a new order. Heavier sources and fresher items tend to come up higher.
 const draw = (item) => {
@@ -92,13 +118,39 @@ const drawn = feed.items
     isNew: Boolean(lastSeen) && !item.older && item.foundAt > lastSeen,
     draw: draw(item),
   }))
-  .sort((a, b) => b.draw - a.draw);
+  .sort((a, b) => Math.min(timesSeen(a.url), 4) - Math.min(timesSeen(b.url), 4) || b.draw - a.draw);
 const pinned = drawn.filter((item) => item.pin);
 const feedItems = [
   ...pinned,
   ...spread(drawn.filter((item) => !item.pin && item.isNew)),
   ...spread(drawn.filter((item) => !item.pin && !item.isNew)),
 ];
+
+// Single images out of the projects: a business card, a poster, a hero section.
+const address = (path) => (/^https?:/.test(path) ? path : `${FEED}${path}`);
+const kindNames = (ids) => (ids ?? []).map((id) => kindById.get(id)?.name).filter(Boolean).join(", ");
+const parts = drawn
+  .flatMap((item) => [...(item.parts ?? []), ...(item.hero?.image ? [item.hero] : [])].map((part, index) => ({
+    ...part,
+    url: `${item.url.split("#")[0]}#${part.image.split("?")[0].split("/").pop().replace(/[^\w.-]/g, "").slice(-60)}`,
+    project: item.title,
+    title: part.kinds[0] === "hero" ? item.title : `${kindNames([part.kinds[0]])}: ${item.title}`,
+    text: part.label || item.text,
+    image: address(part.image),
+    from: item.from,
+    sources: item.sources,
+    date: item.date,
+    dateKind: item.dateKind,
+    part: true,
+    draw: draw(item) / (1 + index / 4),
+  })))
+  .sort((a, b) => Math.min(timesSeen(a.url), 4) - Math.min(timesSeen(b.url), 4) || b.draw - a.draw);
+
+// Every fourth place goes to a single image, so the feed is not only covers.
+function mix(list, extra) {
+  const rest = spread(extra.slice(0, Math.floor(list.length / 3)));
+  return list.flatMap((item, index) => (index > 2 && index % 3 === 0 && rest.length ? [rest.shift(), item] : [item]));
+}
 
 // ---------- Search ----------
 
@@ -110,13 +162,21 @@ function search(list) {
   const words = fold(query).split(/\s+/).filter(Boolean);
   if (!words.length) return list;
   const inTitle = (item) => words.every((word) => fold(item.title).includes(word));
+  const kindText = (item) => fold((item.kinds ?? []).flatMap((id) => [kindById.get(id)?.name, ...(kindById.get(id)?.words ?? [])]).join(" | "));
+  // "Visitenkarten" also finds "Visitenkarte" and the other way round.
+  const forms = (word) => [word, word.length > 5 ? word.replace(/(en|es|e|n|s)$/, "") : word];
+  const isKind = (item) => words.every((word) => forms(word).some((form) => kindText(item).includes(form)));
   return list
     .filter((item) => {
+      const kind = kindText(item);
+      // Single images need a word about themselves, otherwise a project would flood the results.
+      if (item.part && !words.some((word) => forms(word).some((form) => `${kind} ${fold(item.label)}`.includes(form)))) return false;
       const names = [item.site, ...(item.hauls ?? []).map((id) => haulNames.get(id)), ...(item.sources ?? []).flatMap((id) => [sources.get(id)?.name, sources.get(id)?.package.name])];
-      const text = fold([item.title, item.text, item.url, ...names].join(" "));
-      return words.every((word) => text.includes(word));
+      const text = `${fold([item.title, item.text, item.url, ...names].join(" "))} ${kind}`;
+      return words.every((word) => forms(word).some((form) => text.includes(form)));
     })
-    .sort((a, b) => inTitle(b) - inTitle(a));
+    .sort((a, b) => isKind(b) - isKind(a) || inTitle(b) - inTitle(a))
+    .slice(0, 400);
 }
 
 
@@ -143,9 +203,8 @@ function stamp(item) {
 }
 
 const describe = (item) =>
-  [item.isNew && "New", item.from ? item.from.name : item.site, item.from && savedAs(item) ? "salvaged" : item.from && sinks(item)].filter(Boolean).join(" · ");
+  [item.isNew && "New", item.kinds?.length && !item.part && kindNames(item.kinds), item.from ? item.from.name : item.site, item.from && savedAs(item) ? "salvaged" : item.from && sinks(item)].filter(Boolean).join(" · ");
 
-const cards = new Map(); // every visible card with its item
 let detailPaint = null;
 
 function open(item) {
@@ -193,6 +252,7 @@ function card(item) {
   };
   paint();
   cards.set(node, { item, paint });
+  watcher.observe(node);
 
   const sources = [item.image, item.original].filter(Boolean);
   image.onerror = () => {
@@ -212,6 +272,7 @@ const wanted = () => Math.max(2, Math.min(5, Math.floor(document.documentElement
 
 function grid() {
   cards.clear();
+  watcher.disconnect();
   columns = wanted();
   const stacks = Array.from({ length: columns }, () => ({ node: el("div", { className: "column" }), height: 0 }));
   for (const item of items) {
@@ -224,9 +285,22 @@ function grid() {
 
 const empty = (text, hint) => $("view").replaceChildren(el("p", { className: "empty" }, text, el("small", { textContent: hint })));
 
-const nothing = () => empty(`Nothing found for “${query}”.`, "Search covers titles, descriptions, sources and hauls.");
+const nothing = () => empty(query ? `Nothing found for “${query}”.` : "Nothing here with these filters.", "Search covers titles, descriptions, sources and hauls.");
+
+function kindFilter(show) {
+  const count = new Map();
+  if (show) for (const item of [...parts, ...feedItems]) for (const id of item.kinds ?? []) count.set(id, (count.get(id) ?? 0) + 1);
+  const shown = kinds.filter((kind) => (count.get(kind.id) ?? 0) >= 3 || filter.kind === kind.id);
+  $("kinds").hidden = !shown.length;
+  $("kinds").replaceChildren(...shown.map((kind) => {
+    const button = el("button", { type: "button", onclick: () => ((filter.kind = filter.kind === kind.id ? "" : kind.id), render()) }, kind.name, el("small", { textContent: count.get(kind.id) }));
+    button.setAttribute("aria-pressed", filter.kind === kind.id);
+    return button;
+  }));
+}
 
 function filters(view, options) {
+  kindFilter(view === "feed");
   $("filters").replaceChildren(
     ...(options.length ? [{ id: "", name: "All" }, ...options] : []).map(({ id, name }) => {
       const button = el("button", { type: "button", textContent: name, onclick: () => ((filter[view] = id), render()) });
@@ -239,8 +313,17 @@ function filters(view, options) {
 const views = {
   feed() {
     filters("feed", [...packages.values()].filter((p) => feedItems.some((i) => i.sources.some((id) => sources.get(id)?.package === p))));
-    items = feedItems.filter((i) => !filter.feed || i.sources.some((id) => sources.get(id)?.package.id === filter.feed));
+    const inPackage = (i) => !filter.feed || i.sources.some((id) => sources.get(id)?.package.id === filter.feed);
+    const single = parts.filter(inPackage);
+    items = feedItems.filter(inPackage);
+    if (filter.kind) {
+      items = search([...items, ...single].filter((i) => i.kinds?.includes(filter.kind)).sort((a, b) => Math.min(timesSeen(a.url), 4) - Math.min(timesSeen(b.url), 4) || b.draw - a.draw));
+      if (items.length) return grid();
+      return nothing();
+    }
+    if (!query) items = mix(items, single);
     if (query) {
+      items.push(...single);
       // Finds that already sank out of the feed are still in the hauls.
       const inFeed = new Set(feedItems.map((i) => key(i.url)));
       items = search([...items, ...(filter.feed ? [] : saved.items.filter((i) => !inFeed.has(key(i.url))))]);
@@ -384,6 +467,7 @@ function applyHauls(data, item, wanted) {
       hauls: [...new Set(ids)],
       date: item.date ?? null,
       dateKind: item.dateKind ?? null,
+      kinds: item.kinds ?? [],
       savedAt: new Date().toISOString(),
     });
   }
