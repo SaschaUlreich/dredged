@@ -755,22 +755,16 @@ function card(item) {
     frame.append(badge);
   }
   if (item.video) clips.observe(Object.assign(frame, { clip: item }));
-  const from = el("span");
   const save = saver(() => item);
   const node = el("article", { className: "card" },
     el("button", { type: "button", className: "open", onclick: () => open(item) },
       frame,
-      el("span", { className: "title", textContent: item.title }),
-      el("span", { className: "meta" }, from, stamp(item)),
+      el("span", { className: "title", textContent: item.title, title: item.title }),
     ),
     el("div", { className: "tools" }, save.node),
   );
-  const paint = () => {
-    from.textContent = describe(item);
-    save.paint();
-  };
-  paint();
-  cards.set(node, { item, paint });
+  save.paint();
+  cards.set(node, { item, paint: save.paint });
   watcher.observe(node);
 
   const sources = [item.light, item.image, item.original].filter(Boolean);
@@ -863,7 +857,7 @@ function grid() {
       const item = list[shown++];
       const stack = stacks.reduce((a, b) => (b.height < a.height - 0.01 ? b : a));
       stack.node.append(card(item));
-      stack.height += shape(item) + 0.2;
+      stack.height += shape(item) + 34 / width; // the title and the gap
     }
   };
   fill(place + innerHeight * 3);
