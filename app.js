@@ -1,5 +1,5 @@
 import { Repo } from "./extension/github.js?v=325d831a";
-import { decode, distance, measures } from "./look.js?v=ba9daec4";
+import { decode, distance, measures } from "./look.js?v=f1fe0f61";
 import { holdMenu } from "./touch.js?v=bb3cb820";
 
 const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -31,18 +31,19 @@ const store = {
 // With a token this device may save. It never leaves the browser except towards GitHub.
 const connect = (token) => new Repo({ token, repo: "SaschaUlreich/dredged", branch: "main", api: (LOCAL && store.get("dredged:api")) || "https://api.github.com" });
 let repo = store.get("dredged:token") ? connect(store.get("dredged:token")) : null;
+const readSources = () => (repo ? repo.read("data/sources.json").catch(() => get(`${MAIN}data/sources.json`)) : get(`${MAIN}data/sources.json`));
 const readHauls = () => (repo ? repo.read("data/hauls.json").catch(() => get(`${MAIN}data/hauls.json`)) : get(`${MAIN}data/hauls.json`));
 
 const [feed, firstHauls, config, { kinds }, { looks }] = await Promise.all([
   get(`${FEED}feed.json`).catch(() => ({ items: [], sources: {}, missing: true })),
   readHauls().catch(() => ({ hauls: [], items: [] })),
-  get(`${MAIN}data/sources.json`).catch(() => ({ packages: [] })),
+  readSources().catch(() => ({ packages: [] })),
   get(`${MAIN}data/kinds.json`).catch(() => ({ kinds: [] })),
   get(`${MAIN}data/looks.json`).catch(() => ({ looks: [] })),
 ]);
 
 const packages = new Map(config.packages.map((p) => [p.id, p]));
-const sources = new Map(config.packages.flatMap((p) => p.sources.map((s) => [s.id, { ...s, package: p }])));
+const sources = new Map(config.packages.flatMap((p) => p.sources.filter((s) => !s.paused).map((s) => [s.id, { ...s, package: p }])));
 const kindById = new Map(kinds.map((kind) => [kind.id, kind]));
 let haulFilter = "";
 
@@ -136,8 +137,8 @@ const parts = drawn
     ...part,
     url: `${item.url.split("#")[0]}#${part.image.split("?")[0].split("/").pop().replace(/[^\w.-]/g, "").slice(-60)}`,
     project: item.title,
-    title: part.kinds[0] === "hero" ? item.title : `${kindNames([part.kinds[0]])}: ${item.title}`,
-    text: part.label || item.text,
+    title: item.from.roundup && part.label ? part.label : !part.kinds.length || part.kinds[0] === "hero" ? item.title : `${kindNames([part.kinds[0]])}: ${item.title}`,
+    text: item.from.roundup ? item.title : part.label || item.text,
     image: address(part.image),
     from: item.from,
     sources: item.sources,
@@ -148,10 +149,12 @@ const parts = drawn
   })))
   .sort((a, b) => Math.min(timesSeen(a.url), 4) - Math.min(timesSeen(b.url), 4) || b.draw - a.draw);
 
-// Every fourth place goes to a single image, so the feed is not only covers.
+// Projects and single images take turns; what is left of the images follows.
 function mix(list, extra) {
-  const rest = spread(extra.slice(0, Math.floor(list.length / 3)));
-  return list.flatMap((item, index) => (index > 2 && index % 3 === 0 && rest.length ? [rest.shift(), item] : [item]));
+  const rest = spread(extra);
+  const top = list.filter((item) => item.pin).length;
+  const result = list.flatMap((item, index) => (index >= top && rest.length ? [item, rest.shift()] : [item]));
+  return [...result, ...rest];
 }
 
 // ---------- Search ----------
@@ -228,47 +231,97 @@ function fits(item, { word, kinds: ids, look }) {
 function search(list) {
   const words = tokens(query);
   if (!words.length) return list;
-  return list
+  const found = list
     .flatMap((item) => {
       const hits = words.map((word) => fits(item, word));
       if (hits.some((hit) => !hit.score)) return [];
       // Single images need a word about themselves, otherwise a project would flood the results.
       if (item.part && !hits.some((hit) => hit.own)) return [];
-      return [{ item, score: Math.round(hits.reduce((sum, hit) => sum + hit.score, 0) * 5) }];
-    })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 400)
-    .map(({ item }) => item);
+      return [{ item, score: Math.round(hits.reduce((sum, hit) => sum + hit.score, 0)) }];
+    });
+  // The best hits first, and among them every source takes its turn.
+  const steps = Map.groupBy(found, ({ score }) => score);
+  return [...steps.keys()].sort((a, b) => b - a).flatMap((score) => takeTurns(steps.get(score).map(({ item }) => item))).slice(0, 400);
+}
+
+const groupOf = (item) => item.from?.group ?? item.from?.id ?? item.site;
+function takeTurns(list) {
+  const rows = [...Map.groupBy(list, groupOf).values()];
+  const result = [];
+  for (let turn = 0; result.length < list.length; turn++) for (const row of rows) if (turn < row.length) result.push(row[turn]);
+  return result;
 }
 
 // ---------- Similar ----------
 
-const project = (item) => key(item.url.split("#")[0]);
+const project = (item) => key(item.from?.roundup ? item.url : item.url.split("#")[0]);
 const picture = (item) => (/[?&]url=/.test(item.image) ? item.image : item.image.split("?")[0]);
 // Websites belong together, just like business cards.
-const family = (item) => item.kinds?.[0] ?? (item.from?.hero ? "hero" : null);
+const family = (item) => item.kinds?.[0] ?? (item.from?.hero ? "hero" : "project");
 const everything = () => {
   const inFeed = new Set([...feedItems, ...parts].map((item) => key(item.url)));
   return [...feedItems, ...parts, ...saved.items.filter((item) => !inFeed.has(key(item.url)))];
 };
 
+// What a project is about, from its title and text. Rare words say more than common ones.
+let subjects = null;
+function subjectOf(item) {
+  if (!subjects) {
+    const words = (it) => new Set(flat(`${it.project ?? it.title} ${it.text}`).split(" ").filter((w) => w.length > 3).map((w) => w.replace(/s$/, "")));
+    const all = everything().map((it) => [it, words(it)]);
+    const count = new Map();
+    for (const [, set] of all) for (const word of set) count.set(word, (count.get(word) ?? 0) + 1);
+    subjects = new Map(all.map(([it, set]) => {
+      const weights = new Map([...set].filter((w) => count.get(w) > 1 && count.get(w) < all.length / 12).map((w) => [w, Math.log(all.length / count.get(w))]));
+      const size = Math.hypot(...weights.values()) || 1;
+      for (const [word, weight] of weights) weights.set(word, weight / size);
+      return [key(it.url), weights];
+    }));
+  }
+  return subjects.get(key(item.url)) ?? new Map();
+}
+const sameSubject = (a, b) => {
+  let sum = 0;
+  for (const [word, weight] of a) sum += weight * (b.get(word) ?? 0);
+  return sum;
+};
+
+// Three views of "similar" take turns: the same kind of thing, the same subject, the same look.
 function similar(item) {
   const look = decode(item.look);
   const mine = family(item);
-  const closest = new Map(); // the best image of every project
-  for (const other of everything()) {
-    if (project(other) === project(item) || picture(other) === picture(item)) continue;
-    const theirs = decode(other.look);
-    if (look && !theirs) continue;
-    const far = (look ? distance(look, theirs) : 0.5 + Math.random() / 10) - (mine && mine === family(other) ? 0.12 : 0);
-    if (!(closest.get(project(other))?.far <= far)) closest.set(project(other), { item: other, far });
-  }
+  const about = subjectOf(item);
+  const others = everything()
+    .filter((other) => project(other) !== project(item) && picture(other) !== picture(item))
+    .map((other) => {
+      const theirs = decode(other.look);
+      return { other, far: look && theirs ? distance(look, theirs) : 0.6, subject: sameSubject(about, subjectOf(other)), kin: family(other) === mine };
+    });
+  const lanes = {
+    kin: others.filter((o) => o.kin).sort((a, b) => a.far - 0.35 * a.subject - (b.far - 0.35 * b.subject)),
+    subject: others.filter((o) => o.subject > 0.12).sort((a, b) => b.subject - 0.5 * b.far - (a.subject - 0.5 * a.far)),
+    look: others.filter((o) => o.far < 0.45).sort((a, b) => a.far - b.far),
+  };
+  const result = [];
+  const projects = new Set();
   const pictures = new Set();
-  return [...closest.values()]
-    .sort((a, b) => a.far - b.far)
-    .filter(({ item: other }) => !pictures.has(picture(other)) && pictures.add(picture(other)))
-    .slice(0, 60)
-    .map(({ item: other }) => other);
+  const perGroup = new Map();
+  const next = (lane) => {
+    const recent = result.slice(-2).map(groupOf);
+    const free = (o) => !projects.has(project(o.other)) && !pictures.has(picture(o.other)) && (perGroup.get(groupOf(o.other)) ?? 0) < 9;
+    lanes[lane] = lanes[lane].filter(free);
+    // Among the closest ones, a source that was not just shown goes first.
+    const index = Math.max(0, lanes[lane].slice(0, 6).findIndex((o) => !recent.includes(groupOf(o.other))));
+    const [pick] = lanes[lane].splice(index, 1);
+    if (!pick) return;
+    result.push(pick.other);
+    projects.add(project(pick.other));
+    pictures.add(picture(pick.other));
+    perGroup.set(groupOf(pick.other), (perGroup.get(groupOf(pick.other)) ?? 0) + 1);
+  };
+  const order = ["kin", "look", "kin", "subject"];
+  for (let turn = 0; turn < 60; turn++) next(order[turn % order.length]);
+  return result;
 }
 
 function sinks(item) {
@@ -306,6 +359,21 @@ function open(item) {
   location.hash = pathOf(item);
 }
 
+// The other images of the same case study.
+function siblings(item) {
+  if (item.from?.roundup) return null;
+  const own = item.url.split("#")[0];
+  const pictures = new Set([picture(item)]);
+  const rest = everything().filter((other) => other.url.split("#")[0] === own && !pictures.has(picture(other)) && pictures.add(picture(other)));
+  if (!rest.length) return null;
+  return el("div", { className: "siblings" }, ...rest.map((other) => {
+    const image = el("img", { alt: other.title, loading: "lazy", referrerPolicy: "no-referrer", src: other.image });
+    const node = el("button", { type: "button", title: other.title, onclick: () => open(other) }, image);
+    image.onerror = () => node.remove();
+    return node;
+  }));
+}
+
 function focus(item) {
   const button = (className, textContent, onclick) => el("button", { type: "button", className, textContent, onclick });
   const image = el("img", { alt: "", referrerPolicy: "no-referrer", width: item.width || 4, height: item.height || 3 });
@@ -325,15 +393,16 @@ function focus(item) {
   return el("section", { className: "focus" },
     el("a", { className: "focus-image", href: web(item.url), target: "_blank", rel: "noopener noreferrer", title: "Open original" }, image),
     el("div", { className: "focus-body" },
-      back,
       meta,
       el("h2", { textContent: item.title }),
       item.text && el("p", { textContent: item.text }),
       el("div", { className: "actions" },
+        back,
         el("a", { className: "button primary", href: web(item.url), target: "_blank", rel: "noopener noreferrer", textContent: "Open original" }),
         save,
         button("button", "Choose haul", () => chooseHaul(item)),
       ),
+      siblings(item),
     ),
   );
 }
@@ -379,22 +448,53 @@ function card(item) {
 }
 
 let items = [];
-let head = null; // stands above the grid
+let head = null; // the opened image, if there is one
 let columns = 0;
 const wanted = () => Math.max(2, Math.min(5, Math.floor(document.documentElement.clientWidth / 300)));
+
+let filler = new IntersectionObserver(() => {});
+let addMore = () => {};
+let place = 0; // where the page will be scrolled to
 
 function grid() {
   cards.clear();
   watcher.disconnect();
+  filler.disconnect();
   columns = wanted();
+  const width = $("view").clientWidth / columns;
   const stacks = Array.from({ length: columns }, () => ({ node: el("div", { className: "column" }), height: 0 }));
-  for (const item of items) {
-    const stack = stacks.reduce((a, b) => (b.height < a.height - 0.01 ? b : a));
-    stack.node.append(card(item));
-    stack.height += shape(item) + 0.35;
+  const nodes = stacks.map((stack) => stack.node);
+  let board = null;
+  if (head) {
+    // The opened image takes two columns, similar ones start right beside it.
+    const { item } = head;
+    const height = Math.min((2 * width * item.height) / item.width || width, innerHeight * 0.76);
+    stacks[0].height = stacks[1].height = (height + 260) / width;
+    const left = el("div", { className: "opened" }, focus(item), el("div", { className: "grid" }, ...nodes.slice(0, 2)));
+    board = el("div", { className: "grid" }, left, ...nodes.slice(2));
+  } else {
+    board = el("div", { className: "grid" }, ...nodes);
   }
-  $("view").replaceChildren(...[head, el("div", { className: "grid" }, ...stacks.map((s) => s.node))].filter(Boolean));
+
+  // The feed is long: cards are added while scrolling.
+  const list = items;
+  const more = el("div", { className: "more" });
+  let shown = 0;
+  const fill = (until) => {
+    while (shown < list.length && Math.min(...stacks.map((stack) => stack.height)) * width < until) {
+      const item = list[shown++];
+      const stack = stacks.reduce((a, b) => (b.height < a.height - 0.01 ? b : a));
+      stack.node.append(card(item));
+      stack.height += shape(item) + 0.2;
+    }
+  };
+  fill(place + innerHeight * 3);
+  $("view").replaceChildren(board, more);
+  addMore = () => fill(scrollY + innerHeight * 5);
+  filler = new IntersectionObserver(([entry]) => entry.isIntersecting && addMore(), { rootMargin: "200% 0px" });
+  filler.observe(more);
 }
+addEventListener("scroll", () => addMore(), { passive: true });
 
 const empty = (text, hint) => $("view").replaceChildren(el("p", { className: "empty" }, text, el("small", { textContent: hint })));
 
@@ -407,6 +507,48 @@ function chips(options) {
     button.setAttribute("aria-pressed", haulFilter === id);
     return button;
   }));
+}
+
+// Changes to the sources are collected here until they are saved.
+const copyOf = (data) => structuredClone({ ...data, settings: { keep: 20, sinkAfterDays: 10, ...data.settings } });
+let draft = copyOf(config);
+let dirty = false;
+const changed = () => {
+  dirty = true;
+  if ($("savebar")) $("savebar").hidden = false;
+};
+
+const listOf = (data) => new Map(data.packages.flatMap((p) => p.sources.map((s) => [s.id, { name: s.name, state: JSON.stringify([p.id, s]) }])));
+async function saveSources() {
+  const old = listOf(config);
+  try {
+    let written;
+    await repo.commit(async (read) => {
+      const now = await read("data/sources.json");
+      const next = structuredClone(draft);
+      // Sources the plugin added in the meantime are kept.
+      for (const pack of now.packages) {
+        const fresh = pack.sources.filter((s) => !old.has(s.id) && !listOf(next).has(s.id));
+        if (fresh.length) (next.packages.find((p) => p.id === pack.id) ?? next.packages[next.packages.push({ ...pack, sources: [] }) - 1]).sources.push(...fresh);
+      }
+      const neu = listOf(next);
+      const lines = [
+        ...[...neu].filter(([id]) => !old.has(id)).map(([, s]) => `Added: ${s.name};`),
+        ...[...old].filter(([id]) => !neu.has(id)).map(([, s]) => `Removed: ${s.name};`),
+        ...[...neu].filter(([id, s]) => old.has(id) && old.get(id).state !== s.state).map(([, s]) => `Changed: ${s.name};`),
+      ];
+      if (JSON.stringify(copyOf(config).settings) !== JSON.stringify(next.settings)) lines.push(`Items per source: ${next.settings.keep}, days until finds sink: ${next.settings.sinkAfterDays};`);
+      written = next;
+      return { message: `Sources adjusted: ${lines.length} ${lines.length === 1 ? "change" : "changes"}\n\n${lines.join("\n")}`, files: [{ path: "data/sources.json", json: next }] };
+    });
+    Object.assign(config, written);
+    draft = copyOf(config);
+    dirty = false;
+    if (currentView() === "sources") render();
+    toast("Saved. A pull starts now, the feed follows in a few minutes.");
+  } catch (error) {
+    toast(`Not saved. ${error.message}`, "Try again", saveSources);
+  }
 }
 
 const QUIET = /unreachable|asked for a break|no entries found/; // passes by itself
@@ -424,7 +566,7 @@ const views = {
     const item = everything().find((i) => key(i.url) === id);
     if (!item) return empty("This one already sank.", "Only salvaged things stay forever.");
     items = similar(item);
-    head = el("div", {}, focus(item), items.length ? el("h2", { className: "similar", textContent: "Similar" }) : null);
+    head = { item };
     grid();
   },
   hauls() {
@@ -445,23 +587,74 @@ const views = {
       if (!report.ok) return el("span", { className: "failed", textContent: `Failed: ${report.error}` });
       return el("span", { textContent: `${held} in the feed, ${report.found} listed on the site (${report.method})${failed}` });
     };
-    $("view").replaceChildren(
-      el("div", { className: "sources" }, ...config.packages.flatMap((pack) => [
-        el("h2", { textContent: pack.name }),
-        el("ul", {}, ...pack.sources.map((source) =>
-          el("li", {}, el("a", { href: web(source.url), target: "_blank", rel: "noopener noreferrer", textContent: source.name }), status(source)))),
-      ]), el("p", { className: "device" },
-        repo ? "This device can save. " : "This device cannot save yet. ",
-        el("button", {
-          type: "button",
-          textContent: repo ? "Disconnect" : "Connect",
-          onclick: () => {
-            if (!repo) return askToken(render);
-            store.drop("dredged:token");
-            repo = null;
+    const field = (label, input) => el("label", {}, el("span", { textContent: label }), input);
+    const number = (value, min, max, change) => el("input", { type: "number", value, min, max, onchange: (event) => {
+      const next = Math.round(Math.min(max, Math.max(min, Number(event.target.value) || min)));
+      event.target.value = next;
+      change(next);
+      changed();
+    } });
+    const act = (textContent, run) => el("button", { type: "button", className: "text-link", textContent, onclick: () => { run(); changed(); render(); } });
+    const packs = (selected) => draft.packages.map((p) => el("option", { value: p.id, textContent: p.name, selected: p === selected }));
+    const take = (source, pack) => pack.sources.splice(pack.sources.indexOf(source), 1);
+
+    const row = (source, pack) => {
+      const weight = source.weight ?? pack.weight ?? 3;
+      return el("li", { className: source.paused ? "paused" : "" },
+        el("div", {},
+          el("a", { href: web(source.url), target: "_blank", rel: "noopener noreferrer", textContent: source.name }),
+          source.paused ? el("span", { textContent: "Paused, not in the feed" }) : status(source)),
+        el("div", { className: "fields" },
+          field("Weight", el("select", { onchange: (event) => { source.weight = Number(event.target.value); changed(); } },
+            ...[1, 2, 3, 4, 5].map((n) => el("option", { value: n, textContent: n, selected: n === weight })))),
+          field("Items", number(source.keep ?? pack.keep ?? draft.settings.keep, 1, 100, (value) => (source.keep = value))),
+          field("Package", el("select", { onchange: (event) => {
+            take(source, pack);
+            draft.packages.find((p) => p.id === event.target.value).sources.push(source);
+            changed();
             render();
-          },
-        }))),
+          } }, ...packs(pack))),
+          act(source.paused ? "Resume" : "Pause", () => (source.paused ? delete source.paused : (source.paused = true))),
+          act("Remove", () => take(source, pack))));
+    };
+
+    const url = el("input", { type: "url", required: true, placeholder: "https://" });
+    const name = el("input", { placeholder: "Optional", maxLength: 60 });
+    const pack = el("select", {}, ...packs());
+    const add = el("form", { className: "add", onsubmit: (event) => {
+      event.preventDefault();
+      const address = new URL(url.value.trim());
+      const label = name.value.trim() || address.hostname.replace(/^www\./, "");
+      const ids = draft.packages.flatMap((p) => p.sources.map((s) => s.id));
+      draft.packages.find((p) => p.id === pack.value).sources.push({ id: unique(slug(label), ids), name: label, url: address.href, type: address.pathname.length > 1 ? "page" : "site" });
+      changed();
+      render();
+    } }, field("Address", url), field("Name", name), field("Package", pack), el("button", { className: "button", textContent: "Add source" }));
+
+    $("view").replaceChildren(
+      el("div", { className: "sources" },
+        el("div", { className: "fields general" },
+          field("Items per source", number(draft.settings.keep, 1, 100, (value) => (draft.settings.keep = value))),
+          field("Days until old finds sink", number(draft.settings.sinkAfterDays, 1, 90, (value) => (draft.settings.sinkAfterDays = value)))),
+        el("p", { className: "hint", textContent: "Weight 1 shows a source rarely, 5 often. Items is how many of its newest entries stay in the feed." }),
+        ...draft.packages.filter((p) => p.sources.length).flatMap((p) => [el("h2", { textContent: p.name }), el("ul", {}, ...p.sources.map((source) => row(source, p)))]),
+        el("h2", { textContent: "Add a source" }), add,
+        el("p", { className: "device" },
+          repo ? "This device can save. " : "This device cannot save yet. ",
+          el("button", {
+            type: "button",
+            textContent: repo ? "Disconnect" : "Connect",
+            onclick: () => {
+              if (!repo) return askToken(render);
+              store.drop("dredged:token");
+              repo = null;
+              render();
+            },
+          }))),
+      el("div", { className: "savebar", id: "savebar", hidden: !dirty },
+        el("span", { textContent: "Unsaved changes" }),
+        el("button", { type: "button", className: "button", textContent: "Discard", onclick: () => { draft = copyOf(config); dirty = false; render(); } }),
+        el("button", { type: "button", className: "button primary", textContent: "Save", onclick: () => (repo ? saveSources() : askToken(saveSources)) })),
     );
   },
   log() {
@@ -496,6 +689,7 @@ function render() {
   chips([]);
   head = null;
   detailPaint = null;
+  addMore = () => {};
   views[view]();
 }
 
@@ -739,7 +933,9 @@ addEventListener("hashchange", () => {
   clearTimeout(placing);
   const y = history.state?.y ?? 0; // only known when going back
   history.replaceState({ ...history.state, inside: true, y }, "");
+  place = y;
   render();
+  place = 0;
   scrollTo(0, y);
 });
 addEventListener("resize", () => ["feed", "hauls", "item"].includes(currentView()) && items.length && wanted() !== columns && grid());

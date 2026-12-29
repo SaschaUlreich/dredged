@@ -67,7 +67,7 @@ export function parseFeed(text, feedUrl) {
   });
 }
 
-function linksIn(html, url, match, kind) {
+function linksIn(html, url, { match, kind, include }) {
   const $ = cheerio.load(html);
   const links = $("a[href]").toArray().map((a) => ({
     href: $(a).attr("href"),
@@ -75,7 +75,7 @@ function linksIn(html, url, match, kind) {
   }));
   const groups = groupLinks(links, url);
   const group = match ? groups.find((g) => g.prefix === match) : groups[0];
-  const entries = (group?.links ?? []).map(({ url: href, text }) => ({ url: href, title: text }));
+  const entries = (group?.links ?? []).filter((link) => !include || link.url.includes(include)).map(({ url: href, text }) => ({ url: href, title: text }));
   if (!kind) return entries;
 
   // A collection of business cards shows the business card itself in the list.
@@ -95,10 +95,10 @@ function linksIn(html, url, match, kind) {
 }
 
 async function fromPage(source, page) {
-  const found = linksIn(page.text, page.url, source.match, source.kind);
+  const found = linksIn(page.text, page.url, source);
   if (found.length >= 3) return { method: "links", entries: found };
   // Many studio sites build their lists with JavaScript.
-  const rendered = linksIn(await renderHtml(source.url), source.url, source.match, source.kind);
+  const rendered = linksIn(await renderHtml(source.url), source.url, source);
   return rendered.length > found.length
     ? { method: "links (rendered)", entries: rendered }
     : { method: "links", entries: found };

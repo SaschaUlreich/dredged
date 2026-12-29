@@ -43,5 +43,5 @@ export function distance(a, b) {
   }
   const form = na && nb ? 1 - dot / Math.sqrt(na * nb) : na || nb ? 1 : 0;
   const busy = Math.abs(a[A + 4] - b[A + 4]) / 255;
-  return 0.38 * (colour / 510) + 0.27 * Math.min(1, (Math.sqrt(place / (C - B)) / 255) * 2.5) + 0.25 * Math.min(1, form * 1.6) + 0.1 * busy;
+  return 0.3 * (colour / 510) + 0.2 * Math.min(1, (Math.sqrt(place / (C - B)) / 255) * 2.5) + 0.35 * Math.min(1, form * 1.6) + 0.15 * busy;
 }

@@ -1,6 +1,6 @@
 {
   "settings": {
-    "keep": 20,
+    "keep": 30,
     "newPerRun": 10,
     "sinkAfterDays": 10
   },
@@ -145,7 +145,7 @@
           "type": "page",
           "match": "/*/*/*/",
           "kind": "poster",
-          "keep": 14
+          "keep": 20
         },
         {
           "id": "bpo-stationery",
@@ -154,7 +154,7 @@
           "type": "page",
           "match": "/*/*/*/",
           "kind": "stationery",
-          "keep": 14
+          "keep": 20
         },
         {
           "id": "bpo-signage",
@@ -163,7 +163,7 @@
           "type": "page",
           "match": "/*/*/*/",
           "kind": "signage",
-          "keep": 14
+          "keep": 20
         },
         {
           "id": "bpo-merchandise",
@@ -172,7 +172,7 @@
           "type": "page",
           "match": "/*/*/*/",
           "kind": "merch",
-          "keep": 14
+          "keep": 20
         },
         {
           "id": "bpo-menu-design",
@@ -181,7 +181,7 @@
           "type": "page",
           "match": "/*/*/*/",
           "kind": "menu",
-          "keep": 14
+          "keep": 20
         },
         {
           "id": "bpo-can-design",
@@ -190,7 +190,7 @@
           "type": "page",
           "match": "/*/*/*/",
           "kind": "packaging",
-          "keep": 14
+          "keep": 20
         },
         {
           "id": "bpo-coffee-packaging",
@@ -199,7 +199,7 @@
           "type": "page",
           "match": "/*/*/*/",
           "kind": "packaging",
-          "keep": 14
+          "keep": 20
         },
         {
           "id": "bpo-vehicle-livery-design",
@@ -208,7 +208,7 @@
           "type": "page",
           "match": "/*/*/*/",
           "kind": "vehicle",
-          "keep": 14
+          "keep": 20
         },
         {
           "id": "bpo-newsprint",
@@ -217,7 +217,7 @@
           "type": "page",
           "match": "/*/*/*/",
           "kind": "editorial",
-          "keep": 14
+          "keep": 20
         },
         {
           "id": "bpo-logotype",
@@ -226,7 +226,7 @@
           "type": "page",
           "match": "/*/*/*/",
           "kind": "logo",
-          "keep": 14
+          "keep": 20
         },
         {
           "id": "bpo-interiors-spaces",
@@ -235,7 +235,61 @@
           "type": "page",
           "match": "/*/*/*/",
           "kind": "space",
-          "keep": 14
+          "keep": 20
+        },
+        {
+          "id": "bpo-icons",
+          "name": "BP&O Icons",
+          "url": "https://bpando.org/collections/iconography-pictograms/",
+          "type": "page",
+          "match": "/*/*/*/",
+          "kind": "icon",
+          "keep": 40
+        },
+        {
+          "id": "bpo-illustration",
+          "name": "BP&O Illustration",
+          "url": "https://bpando.org/collections/illustration/",
+          "type": "page",
+          "match": "/*/*/*/",
+          "kind": "illustration",
+          "keep": 20
+        },
+        {
+          "id": "bpo-mascots",
+          "name": "BP&O Mascots",
+          "url": "https://bpando.org/collections/mascots-characters/",
+          "type": "page",
+          "match": "/*/*/*/",
+          "kind": "illustration",
+          "keep": 20
+        },
+        {
+          "id": "bpo-monograms",
+          "name": "BP&O Monograms",
+          "url": "https://bpando.org/collections/monograms/",
+          "type": "page",
+          "match": "/*/*/*/",
+          "kind": "logo",
+          "keep": 20
+        },
+        {
+          "id": "bpo-typefaces",
+          "name": "BP&O Typefaces",
+          "url": "https://bpando.org/collections/custom-typefaces/",
+          "type": "page",
+          "match": "/*/*/*/",
+          "kind": "typography",
+          "keep": 20
+        },
+        {
+          "id": "bpo-social",
+          "name": "BP&O Social Media",
+          "url": "https://bpando.org/collections/social-media-assets/",
+          "type": "page",
+          "match": "/*/*/*/",
+          "kind": "social",
+          "keep": 20
         }
       ]
     },
@@ -245,18 +299,35 @@
       "weight": 2,
       "sources": [
         {
+          "id": "icon-spotlight",
+          "name": "Icon Spotlight",
+          "url": "https://blog.streamlinehq.com/tag/spotlight/",
+          "type": "page",
+          "match": "/",
+          "include": "icon",
+          "roundup": true,
+          "keep": 8,
+          "weight": 2
+        },
+        {
           "id": "ios-icon-gallery",
           "name": "iOS Icon Gallery",
           "url": "https://www.iosicongallery.com/feed.xml",
           "type": "feed",
-          "kind": "icon"
+          "kind": "icon",
+          "keep": 12,
+          "group": "app-icons",
+          "weight": 1
         },
         {
           "id": "macos-icon-gallery",
           "name": "macOS Icon Gallery",
           "url": "https://www.macosicongallery.com/feed.xml",
           "type": "feed",
-          "kind": "icon"
+          "kind": "icon",
+          "keep": 12,
+          "group": "app-icons",
+          "weight": 1
         }
       ]
     }

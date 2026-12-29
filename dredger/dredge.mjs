@@ -19,8 +19,9 @@ const LOG_LENGTH = 80; // about ten days of runs
 const HERO_RULES = 2; // raise it to photograph all hero sections again
 const HERO_MINUTES = 8; // the rest follows in the next run
 const HEROES_PER_RUN = 60;
-const LOOK_MINUTES = 8; // for measuring colours and shapes, the rest follows in the next run
-const RULES = 10; // raise it when covers, texts or dates are picked differently: items are then read again
+const READ_MINUTES = 25; // for reading old entries again after new rules
+const LOOK_MINUTES = 10; // for measuring colours and shapes, the rest follows in the next run
+const RULES = 11; // raise it when covers, texts or dates are picked differently: items are then read again
 const rulesOf = (source) => (source.hero ? RULES + 0.1 : RULES); // .1: link to the real website
 const now = Date.now();
 
@@ -46,8 +47,10 @@ const state = { seen: stored.seen ?? {}, tries: stored.tries ?? {}, given: store
 const current = new Set(); // ids that belong to the newest entries of a source
 await mkdir(join(OUT, "shots"), { recursive: true });
 
-const sources = packages.flatMap((pack) => pack.sources.map((source) => ({ ...source, keep: source.keep ?? pack.keep ?? KEEP, package: pack.id })));
+const sources = packages.flatMap((pack) => pack.sources.filter((source) => !source.paused).map((source) => ({ ...source, keep: source.keep ?? pack.keep ?? KEEP, package: pack.id })));
 const known = new Set(sources.map((s) => s.id));
+const readEnd = Date.now() + READ_MINUTES * 60_000;
+const opened = new Map(); // case studies by page: their images belong to the first entry that shows them
 const items = new Map();
 const looks = new Map(); // by image, so every image is measured only once
 for (const item of previous.items) for (const it of [item, item.hero, ...(item.parts ?? [])]) if (it?.look) looks.set(it.image, it.look);
@@ -59,8 +62,11 @@ for (const item of previous.items) {
 for (const id of Object.keys(state.seen)) if (!known.has(id)) delete state.seen[id];
 
 async function read(entry, source, id) {
+  const page = key(entry.url.split("#")[0]);
+  if (!opened.has(page)) opened.set(page, id);
+  const onlyCover = source.group === "app-icons" || opened.get(page) !== id;
   const others = [...items.values()].filter((i) => i.id !== id && i.sources.includes(source.id));
-  const { shot, incomplete, ...details } = await enrich(entry, new Set(others.map((i) => i.image)));
+  const { shot, incomplete, ...details } = await enrich({ ...entry, roundup: source.roundup, onlyCover }, new Set(others.map((i) => i.image)));
   if (shot) {
     details.image = `shots/${id}.webp`;
     await writeFile(join(OUT, details.image), shot);
@@ -101,6 +107,7 @@ async function run(source) {
 
     const listed = new Map(unique.map((e) => [idOf(e.url), e]));
     for (const item of [...items.values()].filter((i) => i.sources[0] === source.id && i.rules !== rulesOf(source))) {
+      if (Date.now() > readEnd) break;
       // The old version stays until the new one has been read.
       const entry = listed.get(item.id) ?? { url: item.url, title: item.title };
       await read(entry, source, item.id).then((details) => Object.assign(item, details), () => {});
@@ -252,7 +259,7 @@ const entry = {
 const log = [entry, ...(previous.log ?? [])].slice(0, LOG_LENGTH);
 for (const [, report] of runs) delete report.titles;
 
-await writeFile(join(OUT, "feed.json"), JSON.stringify({ generatedAt: entry.at, sources: reports, items: kept, log }, null, 1));
+await writeFile(join(OUT, "feed.json"), JSON.stringify({ generatedAt: entry.at, sources: reports, items: kept, log }));
 await writeFile(join(OUT, "state.json"), JSON.stringify(state));
 console.log(`${kept.length} items, ${kept.reduce((sum, item) => sum + (item.parts?.length ?? 0), 0)} named images in the feed`);
 if (Object.values(reports).every((r) => !r.ok)) process.exitCode = 1;

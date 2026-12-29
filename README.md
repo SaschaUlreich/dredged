@@ -28,6 +28,10 @@ Every project is also taken apart: captions, alt texts, file names and headings 
 
 The dredger also measures the colours, the brightness and the edges of every image (`look.js`). `data/looks.json` turns these numbers into words, so "dark", "friendly", "minimal" or "red" can be searched, alone or with a kind: "dark posters". A click on an image shows the closest ones below it. No AI is involved.
 
+All images of a case study are listed one by one, with a name wherever the page gives a hint. Images are never copied, the feed only holds their addresses; only salvaged finds get a small copy.
+
+Weight, number of items, package and pause of every source can be changed under Sources on the page, on a connected device.
+
 ## A source in `data/sources.json`
 
 | Field | Meaning |

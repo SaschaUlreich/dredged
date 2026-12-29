@@ -83,15 +83,24 @@ export async function getText(url) {
   return { text: await res.text(), url: res.url, modified: res.headers.get("last-modified") };
 }
 
+// Images may be loaded side by side, but not after a site asked for a break.
+async function askForImage(url, accept, tries, extra) {
+  const { hostname } = new URL(url);
+  if (resting.has(hostname)) throw Object.assign(new Error(`${hostname} asked for a break`), { unreachable: true });
+  const res = await request(url, accept, tries, extra);
+  if (res.status === 429) resting.add(hostname);
+  return res;
+}
+
 export async function getImage(url) {
-  const res = await request(url, "image/avif,image/webp,image/*,*/*;q=0.8", 1);
+  const res = await askForImage(url, "image/avif,image/webp,image/*,*/*;q=0.8", 1);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return Buffer.from(await res.arrayBuffer());
 }
 
 // The first part of an image is enough to know its size.
 export async function getImageHead(url, limit = 96 * 1024) {
-  const res = await request(url, "image/webp,image/*,*/*;q=0.8", 0, { range: `bytes=0-${limit - 1}` });
+  const res = await askForImage(url, "image/webp,image/*,*/*;q=0.8", 0, { range: `bytes=0-${limit - 1}` });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const chunks = [];
   let size = 0;

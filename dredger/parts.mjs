@@ -8,7 +8,7 @@ import { getImageHead } from "./net.mjs";
 
 const { normalize } = globalThis.DredgedLinks;
 const { kinds } = JSON.parse(readFileSync(new URL("../data/kinds.json", import.meta.url), "utf8"));
-const MAX_PARTS = 10;
+const MAX_PARTS = 14;
 const JUNK = /favicon|avatar|author|sprite|placeholder|pixel|spinner|gravatar|google|facebook|whatsapp|paypal|\/team\/|\/flags?\//i;
 
 const fold = (text) => (text ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").toLowerCase();
@@ -61,7 +61,7 @@ function headingAbove($, node) {
     const heading = current.prevAll("h2,h3,h4").first();
     if (heading.length) {
       const text = heading.text().replace(/\s+/g, " ").trim();
-      return text.length <= 60 ? text : "";
+      return text.length <= 90 ? text : "";
     }
     current = current.parent();
     if (!current.length || current.is("main,article,body")) break;
@@ -95,7 +95,7 @@ export function findParts(html, base) {
     if (images.has(id)) return;
     const caption = node.closest("figure").find("figcaption").first().text().replace(/\s+/g, " ").trim();
     const alt = (node.attr("alt") || node.attr("title") || "").replace(/\s+/g, " ").trim();
-    images.set(id, { src, label: caption || alt, caption: words(caption), alt: words(alt), file: fileWords(src), heading: words(headingAbove($, node)) });
+    images.set(id, { src, label: caption || alt, above: headingAbove($, node), caption: words(caption), alt: words(alt), file: fileWords(src), heading: words(headingAbove($, node)) });
   });
 
   // Galleries built with JavaScript keep their addresses in the page as JSON.
@@ -110,25 +110,31 @@ export function findParts(html, base) {
 
   const all = [...images.values()];
   for (const field of ["alt", "file", "caption"]) withoutCommon(all, field);
-  return all.flatMap(({ src, label, caption, alt, file, heading }) => {
+  return all.flatMap(({ src, label, above, caption, alt, file, heading }) => {
     // The first place that names a kind wins; a heading is the weakest hint.
     for (const list of [caption, file, alt, heading]) {
       const ids = kindsIn(list);
-      if (ids.length) return [{ image: src, kinds: ids, label: label.slice(0, 160) }];
+      if (ids.length) return [{ image: src, kinds: ids, label: (label || above || "").slice(0, 160) }];
     }
-    return [];
-  });
+    return [{ image: src, kinds: [], label: (label || above || "").slice(0, 160) }];
+  }).sort((a, b) => (b.kinds.length > 0) - (a.kinds.length > 0)); // named ones first, if a page has too many
 }
 
-export async function measureParts(parts) {
+export async function measureParts(parts, cover, limit = MAX_PARTS) {
+  // The cover is already in the feed, it only comes again if its name is known.
+  const wanted = parts.filter((part) => part.kinds.length || !cover || imageKey(cover) !== imageKey(part.image));
   const good = [];
-  for (const part of parts) {
-    if (good.length >= MAX_PARTS) break;
-    try {
-      const { width, height } = await sharp(await getImageHead(part.image)).metadata();
-      const ratio = width / height;
-      if (width >= 500 && ratio < 3 && ratio > 1 / 3) good.push({ ...part, width, height });
-    } catch { /* not reachable or not an image */ }
+  for (let at = 0; at < wanted.length && good.length < limit; at += 4) {
+    const batch = await Promise.all(wanted.slice(at, at + 4).map(async (part) => {
+      try {
+        const { width, height } = await sharp(await getImageHead(part.image)).metadata();
+        const ratio = width / height;
+        return width >= (part.kinds.length ? 500 : 700) && ratio < 3 && ratio > 1 / 3 ? { ...part, width, height } : null;
+      } catch {
+        return null; // not reachable or not an image
+      }
+    }));
+    good.push(...batch.filter(Boolean));
   }
-  return good;
+  return good.slice(0, limit);
 }
