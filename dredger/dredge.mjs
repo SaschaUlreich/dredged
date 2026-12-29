@@ -227,6 +227,13 @@ const kept = newest.filter((item) => {
   return safe || sinksAt > now;
 });
 
+// It's Nice That gives every page the same date, the real one ends its address: …-project-101226.
+for (const item of kept) {
+  const [, day, month, year] = item.url.match(/itsnicethat\.com\/articles\/.*-(\d\d)(\d\d)(\d\d)$/) ?? [];
+  const date = new Date(`20${year}-${month}-${day}T08:00:00Z`);
+  if (/itsnicethat\.com/.test(item.url)) Object.assign(item, date <= now ? { date: date.toISOString(), dateKind: "published" } : { date: null, dateKind: null });
+}
+
 // An image that several projects show is a teaser or a share image. It stays only
 // with the project its name or description talks about.
 const wordsOf = (text) => new Set(text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3));

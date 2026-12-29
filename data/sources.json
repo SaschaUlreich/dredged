@@ -107,21 +107,6 @@
           "type": "page",
           "match": "/articles/",
           "category": "article"
-        },
-        {
-          "id": "brand-identity-interviews",
-          "name": "The Brand Identity Interviews",
-          "url": "https://the-brandidentity.com/",
-          "type": "page",
-          "match": "/interview/",
-          "category": "article"
-        },
-        {
-          "id": "brand-identity",
-          "name": "The Brand Identity",
-          "url": "https://the-brandidentity.com/",
-          "type": "page",
-          "match": "/project/"
         }
       ],
       "category": "case-study"
