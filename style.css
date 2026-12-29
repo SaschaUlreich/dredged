@@ -20,24 +20,36 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { scrollbar-gutter: stable; }
+html { scrollbar-gutter: stable; touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; }
+.app, .app body { overscroll-behavior-y: none; }
 body { margin: 0; color: var(--ink); background: var(--ground); font: 450 15px/1.45 "Host Grotesk", system-ui, sans-serif; }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: var(--stroke) solid var(--ink); outline-offset: 3px; }
 svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: var(--stroke); stroke-linecap: round; }
 
-.top { display: grid; grid-template-columns: 1fr minmax(0, 420px) 1fr; align-items: center; gap: 8px 24px; padding: calc(20px + env(safe-area-inset-top)) var(--edge) 12px; }
-.top h1 { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.1; }
-.top nav { display: flex; gap: 20px; justify-self: end; }
-.search { position: relative; margin: 0; }
+.brand { position: fixed; z-index: 12; top: calc(10px + env(safe-area-inset-top)); left: var(--edge); margin: 0; pointer-events: none; }
+.brand a { position: absolute; left: 0; top: 0; font-weight: 700; letter-spacing: -0.045em; line-height: 1.2; white-space: nowrap; transform-origin: 0 0; }
+.brand i { position: absolute; left: 0; top: 0; width: calc(var(--box) + 20px); height: 40px; background: var(--ground); border: var(--stroke) solid var(--ink); border-radius: var(--radius); opacity: 0; transition: opacity 0.12s; }
+.brand.boxed i { opacity: 1; }
+.brand.boxed a { pointer-events: auto; }
+.armed .brand a { color: var(--signal); }
+.hero { height: calc(62px + env(safe-area-inset-top)); }
+.start .hero { height: calc(var(--hero, 24vw) + 14px + env(safe-area-inset-top)); }
+.refreshing main { opacity: 0.35; transition: opacity 0.15s; }
+
+.dock { position: fixed; z-index: 25; bottom: calc(10px + env(safe-area-inset-bottom) * 0.6); left: 0; right: 0; display: flex; align-items: center; gap: 6px; width: min(620px, calc(100% - 2 * var(--edge))); margin: 0 auto; padding: 6px; background: var(--ground); border: var(--stroke) solid var(--ink); border-radius: 99px; }
+.dock nav { display: flex; flex: none; padding-right: 6px; }
+.dock nav a { display: grid; justify-items: center; gap: 2px; min-width: 62px; padding: 5px 6px 4px; border-radius: 99px; color: var(--soft); font-size: 11px; font-weight: 600; line-height: 1.2; }
+.dock nav svg { width: 20px; height: 20px; stroke-linejoin: round; }
+.dock nav svg * { vector-effect: non-scaling-stroke; }
+.dock nav a:hover { color: var(--ink); }
+.dock nav a[aria-current] { color: var(--ink); background: var(--water); }
+.search { position: relative; flex: 1; min-width: 0; margin: 0; }
 .search svg { position: absolute; left: 14px; top: 50%; margin-top: -8px; color: var(--soft); pointer-events: none; }
-.search input { width: 100%; padding: 9px 14px 9px 38px; font: inherit; color: inherit; background: var(--ground); border: var(--stroke) solid var(--line); border-radius: 99px; appearance: none; }
+.search input { width: 100%; height: 44px; padding: 0 10px 0 38px; font: inherit; color: inherit; background: var(--water); border: var(--stroke) solid var(--water); border-radius: 99px; appearance: none; }
 .search input::placeholder { color: var(--soft); opacity: 1; }
 .search input:hover, .search input:focus { border-color: var(--ink); outline: 0; }
-.top nav a { padding: 6px 0; font-weight: 600; color: var(--soft); border-bottom: var(--stroke) solid transparent; }
-.top nav a:hover { color: var(--ink); }
-.top nav a[aria-current] { color: var(--ink); border-color: var(--ink); }
 
 .filters { display: flex; gap: 8px; margin: 0 0 16px; padding: 0 var(--edge); overflow-x: auto; scrollbar-width: none; }
 .pulled { margin: 0 0 16px; color: var(--soft); }
@@ -45,7 +57,7 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 .filters button:hover { border-color: var(--ink); }
 .filters button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--ground); }
 
-main { padding: 0 var(--edge) 64px; }
+main { padding: 0 var(--edge) calc(110px + env(safe-area-inset-bottom)); }
 .grid { display: flex; gap: var(--gap); align-items: flex-start; }
 .column { flex: 1 1 0; min-width: 0; display: grid; gap: 14px; }
 
@@ -100,7 +112,7 @@ main { padding: 0 var(--edge) 64px; }
 .hint { max-width: 62ch; margin: 10px 0 0; color: var(--soft); font-size: 13px; }
 .add { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; margin-top: 10px; }
 .add label { display: grid; gap: 4px; font-size: 13px; }
-.savebar { position: sticky; bottom: 16px; z-index: 20; display: flex; align-items: center; gap: 10px; width: max-content; max-width: 100%; margin: 24px 0 0; padding: 10px 10px 10px 18px; background: var(--ground); border: var(--stroke) solid var(--ink); border-radius: var(--radius); }
+.savebar { position: sticky; bottom: calc(86px + env(safe-area-inset-bottom)); z-index: 20; display: flex; align-items: center; gap: 10px; width: max-content; max-width: 100%; margin: 24px 0 0; padding: 10px 10px 10px 18px; background: var(--ground); border: var(--stroke) solid var(--ink); border-radius: var(--radius); }
 .savebar span { margin-right: 14px; font-weight: 600; }
 .more { height: 1px; }
 
@@ -116,12 +128,10 @@ dialog::backdrop { background: rgb(16 28 30 / 0.6); }
 dialog .close { position: absolute; top: 12px; right: 12px; padding: 10px; line-height: 0; background: var(--ground); border: 0; border-radius: 99px; }
 .opened { flex: 2 1 var(--gap); min-width: 0; }
 .focus { margin-bottom: 24px; }
-.slider { position: relative; background: var(--water); border-radius: var(--radius); overflow: hidden; }
-.track { display: flex; height: 100%; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; outline: 0; }
-.track::-webkit-scrollbar { display: none; }
-.slide { position: relative; flex: none; width: 100%; height: 100%; scroll-snap-align: center; scroll-snap-stop: always; }
+.slider { position: relative; contain: layout paint; background: var(--water); border-radius: var(--radius); overflow: hidden; }
+.track { display: flex; height: 100%; touch-action: pan-y; -webkit-user-select: none; user-select: none; will-change: transform; }
+.slide { position: relative; flex: none; contain: strict; width: 100%; height: 100%; }
 .slide img, .slide video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.slide img { background: center / contain no-repeat; }
 .slide video { background: var(--water); cursor: pointer; }
 .controls { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 0 10px 6px 14px; opacity: 0; pointer-events: none; transition: opacity 0.15s; }
 .in-use .controls, .controls:focus-within { opacity: 1; pointer-events: auto; }
@@ -136,9 +146,9 @@ dialog .close { position: absolute; top: 12px; right: 12px; padding: 10px; line-
 .previous { left: 10px; }
 .next { right: 10px; }
 .mouse .arrow, .slider:has(:focus-visible) .arrow { display: block; }
-.badge { position: absolute; left: 8px; bottom: 8px; z-index: 1; display: flex; align-items: center; gap: 4px; min-height: 22px; padding: 2px 8px; background: var(--ground); border-radius: 99px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.badge { position: absolute; left: 8px; bottom: 8px; z-index: 1; display: flex; align-items: center; gap: 4px; min-height: 22px; padding: 2px 5px; background: var(--ground); border-radius: 99px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
 .badge svg { width: 12px; height: 12px; stroke-linejoin: round; }
-.slider .badge { bottom: auto; top: 10px; left: 10px; }
+.slider .badge { bottom: auto; top: 10px; left: 10px; padding: 2px 8px; }
 .frame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
 .frame video.ready { opacity: 1; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
@@ -182,7 +192,7 @@ dialog .close { position: absolute; top: 12px; right: 12px; padding: 10px; line-
 .device { margin: 32px 0 0; color: var(--soft); }
 .device button { color: var(--ink); }
 
-.toast { position: fixed; z-index: 40; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); translate: -50% 0; display: flex; gap: 16px; width: max-content; max-width: calc(100vw - 24px); padding: 12px 18px; background: var(--ink); color: var(--ground); border-radius: var(--radius); }
+.toast { position: fixed; z-index: 40; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); translate: -50% 0; display: flex; gap: 16px; width: max-content; max-width: calc(100vw - 24px); padding: 12px 18px; background: var(--ink); color: var(--ground); border-radius: var(--radius); }
 .toast button { flex: none; }
 
 /* Hold and swipe on touch screens. The shadow of the held card dims everything else. */
@@ -198,14 +208,17 @@ dialog .close { position: absolute; top: 12px; right: 12px; padding: 10px; line-
 
 @media (max-width: 560px) {
   html:not(.app) .focus-body .back { display: none; }
-  .app .top { position: sticky; top: 0; z-index: 10; background: var(--ground); padding-bottom: 10px; }
   .focus-body h2 { font-size: 21px; }
   :root { --gap: 6px; }
   .card .title { font-size: 13px; }
   .sources li, .log > li { grid-template-columns: 1fr; }
-  .top { grid-template-columns: auto 1fr; }
-  .top nav { gap: 14px; }
-  .search { grid-column: 1 / -1; grid-row: 2; }
-  .search input { font-size: 16px; }
+  .dock { gap: 2px; }
+  .dock nav { padding-right: 2px; }
+  .dock nav a { min-width: 46px; padding: 5px 2px 4px; font-size: 10px; }
+  /* While typing the field needs the room of the tabs. */
+  .dock:has(input:focus) nav { display: none; }
   .sheet { width: 100%; max-width: none; margin: auto 0 0; border-radius: 14px 14px 0 0; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
 }
+
+/* Smaller letters in a field would make phones enlarge the page. */
+@media (pointer: coarse) { input, select, .sources input, .sources select { font-size: 16px; } }

@@ -10,7 +10,9 @@ const ACTIONS = [
   { name: "choose", label: "Choose a board", dx: -14, dy: -112, icon: icon('<path d="M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z"/>') },
 ];
 
-export function holdMenu(area, { find, run }) {
+// Returns a function that adds the gesture to an area. The slider stays free of it: listeners
+// that may stop the scrolling make every swipe wait for them.
+export function holdMenu({ find, run }) {
   let timer = 0;
   let start = null;
   let menu = null;
@@ -88,41 +90,44 @@ export function holdMenu(area, { find, run }) {
     if (active) navigator.vibrate?.(6);
   }
 
-  area.addEventListener("touchstart", (event) => {
-    forget();
-    if (menu || event.touches.length > 1) return;
-    const card = event.target.closest(".card");
-    const item = card && find(card);
-    if (!item) return;
-    const { clientX: x, clientY: y } = event.touches[0];
-    start = { x, y };
-    timer = setTimeout(() => open(card, item, x, y), HOLD);
-  }, { passive: true });
-
-  area.addEventListener("touchmove", (event) => {
-    if (!start) return;
-    const { clientX: x, clientY: y } = event.touches[0];
-    if (menu) {
-      event.preventDefault(); // no scrolling while the menu is open
-      aim(x, y);
-    } else if (Math.hypot(x - start.x, y - start.y) > SLOP) {
-      forget();
-    }
-  }, { passive: false });
-
-  area.addEventListener("touchend", (event) => {
-    if (menu && start) {
-      event.preventDefault(); // no click on the card below
-      if (menu.active) choose(menu.active.name);
-    }
-    forget();
-  }, { passive: false });
-
-  area.addEventListener("touchcancel", () => {
-    forget();
-    close();
-  });
-  // Android opens its own menu for images on a long press.
-  area.addEventListener("contextmenu", (event) => (start || menu) && event.preventDefault());
   addEventListener("keydown", (event) => event.key === "Escape" && close());
+
+  return (area) => {
+    area.addEventListener("touchstart", (event) => {
+      forget();
+      if (menu || event.touches.length > 1) return;
+      const card = event.target.closest(".card");
+      const item = card && find(card);
+      if (!item) return;
+      const { clientX: x, clientY: y } = event.touches[0];
+      start = { x, y };
+      timer = setTimeout(() => open(card, item, x, y), HOLD);
+    }, { passive: true });
+
+    area.addEventListener("touchmove", (event) => {
+      if (!start) return;
+      const { clientX: x, clientY: y } = event.touches[0];
+      if (menu) {
+        event.preventDefault(); // no scrolling while the menu is open
+        aim(x, y);
+      } else if (Math.hypot(x - start.x, y - start.y) > SLOP) {
+        forget();
+      }
+    }, { passive: false });
+
+    area.addEventListener("touchend", (event) => {
+      if (menu && start) {
+        event.preventDefault(); // no click on the card below
+        if (menu.active) choose(menu.active.name);
+      }
+      forget();
+    }, { passive: false });
+
+    area.addEventListener("touchcancel", () => {
+      forget();
+      close();
+    });
+    // Android opens its own menu for images on a long press.
+    area.addEventListener("contextmenu", (event) => (start || menu) && event.preventDefault());
+  };
 }

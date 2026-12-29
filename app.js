@@ -1,6 +1,6 @@
 import { Repo } from "./extension/github.js?v=325d831a";
 import { decode, distance, measures } from "./look.js?v=f1fe0f61";
-import { holdMenu } from "./touch.js?v=35b31564";
+import { holdMenu } from "./touch.js?v=aa5b0666";
 
 const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
 // The feed lives on its own branch, so it can be replaced without filling the history.
@@ -88,9 +88,11 @@ const watcher = new IntersectionObserver((entries) => {
     if (!isIntersecting) continue;
     pending.set(target, setTimeout(() => {
       watcher.unobserve(target);
-      const item = cards.get(target)?.item;
+      const entry = cards.get(target);
+      const item = entry?.item;
       if (!item) return;
       const id = key(item.url);
+      entry.seen = true;
       const count = (seenCount[id] ?? 0) + 1;
       delete seenCount[id]; // newest entries at the end, the oldest are dropped
       seenCount[id] = count;
@@ -99,7 +101,7 @@ const watcher = new IntersectionObserver((entries) => {
     }, 900));
   }
 }, { threshold: 0.6 });
-const cards = new Map(); // every visible card with its item
+let cards = new Map(); // every visible card with its item
 
 // Every visit draws a new order. Heavier sources and fresher items tend to come up higher.
 const draw = (item) => {
@@ -400,7 +402,7 @@ let detailPaint = null;
 const pathOf = (item) => `#item/${encodeURIComponent(key(item.url))}`;
 
 // Remembers the place in the feed, so going back does not start at the top.
-const rememberPlace = () => history.replaceState({ ...history.state, y: scrollY }, "");
+const rememberPlace = () => history.replaceState({ ...history.state, y: scrollY, q: shownQuery }, "");
 function open(item) {
   rememberPlace();
   location.hash = pathOf(item);
@@ -435,8 +437,10 @@ function player(slide, node) {
   };
   paintSound();
   let hiding = 0;
+  let ticking = false;
   const reveal = () => {
     node.classList.add("in-use");
+    if (!ticking) tick();
     clearTimeout(hiding);
     hiding = setTimeout(() => !video.paused && node.classList.remove("in-use"), 1800);
   };
@@ -450,11 +454,11 @@ function player(slide, node) {
   video.onerror = () => { video.remove(); controls.remove(); };
   sound.onclick = () => { video.muted = !video.muted; paintSound(); reveal(); };
   const tick = () => {
-    if (!video.isConnected) return;
+    ticking = video.isConnected && node.classList.contains("in-use");
+    if (!ticking) return;
     done.style.scale = `${video.duration ? video.currentTime / video.duration : 0} 1`;
     requestAnimationFrame(tick);
   };
-  video.onloadeddata = tick;
   const seek = (event) => {
     const { left, width } = bar.getBoundingClientRect();
     if (video.duration) video.currentTime = Math.min(0.999, Math.max(0, (event.clientX - left) / width)) * video.duration;
@@ -499,13 +503,35 @@ function focus(item) {
   let current = Math.max(0, slides.indexOf(item));
   const now = () => slides[current];
 
-  const track = el("div", { className: "track", tabIndex: 0 }, ...slides.map((slide, index) => {
-    const image = el("img", { alt: "", referrerPolicy: "no-referrer", draggable: false, loading: Math.abs(index - current) < 2 ? "eager" : "lazy" });
-    if (slide.light) image.style.backgroundImage = `url("${encodeURI(decodeURI(slide.light)).replace(/"/g, "%22")}")`;
-    image.onerror = () => { image.onerror = null; if (slide.original ?? slide.light) image.src = slide.original ?? slide.light; };
-    image.src = slide.image;
+  // Every slide starts with the light image, which the feed has loaded already. The full one
+  // takes its place once it is unpacked, and only while nothing moves.
+  const track = el("div", { className: "track" }, ...slides.map((slide) => {
+    const image = el("img", { alt: "", referrerPolicy: "no-referrer", draggable: false, decoding: "async" });
+    if (slide.light) image.src = slide.light;
     return el("div", { className: "slide" }, image);
   }));
+  const loaded = new Set();
+  const waiting = new Map();
+  const swap = () => {
+    for (const [index, full] of waiting) track.children[index].querySelector("img").replaceWith(full);
+    waiting.clear();
+  };
+  const load = async (index) => {
+    const slide = slides[index];
+    if (!slide || loaded.has(index)) return;
+    loaded.add(index);
+    for (const src of [slide.image, slide.original].filter(Boolean)) {
+      const full = el("img", { alt: "", referrerPolicy: "no-referrer", draggable: false, src });
+      try {
+        await full.decode();
+      } catch {
+        continue; // not there or broken, the light one stays
+      }
+      waiting.set(index, full);
+      if (!moving) swap();
+      return;
+    }
+  };
   const count = el("span", { className: "badge" });
   const arrow = (step, label, path) => {
     const node = button(`arrow ${step < 0 ? "previous" : "next"}`, "", () => slideBy(step));
@@ -534,13 +560,15 @@ function focus(item) {
     meta.replaceChildren(el("span", { textContent: describe(now()) }), stamp(now()) ?? "");
     save.paint();
   };
-  // The height follows the image, but never while a finger or a movement is on the track:
-  // every change of the layout would stop the swipe half way.
+  // One height for the whole case study, so nothing on the page jumps from slide to slide.
+  // It follows the usual shape of the images; the few others are shown whole inside it.
+  const shapes = slides.map((slide) => (slide.height || 3) / (slide.width || 4)).sort((a, b) => a - b);
+  const stage = slides.length > 1 ? Math.min(1.2, Math.max(0.56, shapes[Math.floor(shapes.length / 2)])) : shapes[0];
   const fit = () => {
-    const ratio = (now().height || 3) / (now().width || 4);
-    const height = Math.round(Math.min((slider.clientWidth || $("view").clientWidth) * ratio, innerHeight * 0.76));
-    if (Math.abs(height - parseInt(slider.style.height || 0, 10)) > 1) slider.style.height = `${height}px`;
+    slider.style.height = `${Math.round(Math.min(slider.clientWidth * stage, innerHeight * 0.76))}px`;
   };
+  const strip = el("div", { className: "siblings" }, ...thumbs);
+  const body = el("div", { className: "focus-body" });
   const show = () => {
     const slide = now();
     title.textContent = slide.title;
@@ -559,65 +587,115 @@ function focus(item) {
       node.append(...player(slides[index], node));
     });
     detailPaint();
-    fit();
+    // The text below never gets shorter, otherwise everything under it would move.
+    if (body.isConnected) body.style.minHeight = `${body.offsetHeight}px`;
+    const thumb = thumbs[current];
+    strip.scrollTo({ left: thumb.offsetLeft - strip.offsetLeft - (strip.clientWidth - thumb.offsetWidth) / 2, behavior: "instant" });
+    for (const index of [current, current + 1, current - 1, current + 2]) load(index);
   };
-  const left = (index) => track.children[index].offsetLeft - track.children[0].offsetLeft; // exact, widths have fractions
-  const nearest = () => {
-    let best = 0;
-    slides.forEach((_, index) => { if (Math.abs(left(index) - track.scrollLeft) < Math.abs(left(best) - track.scrollLeft)) best = index; });
-    return best;
+
+  let aim = current; // where it is heading, so fast swipes and clicks add up
+  let moving = false;
+  let timer = 0;
+  const put = (index, offset = 0, ms = 0) => {
+    track.style.transition = ms ? `transform ${ms}ms cubic-bezier(0.2, 0.75, 0.25, 1)` : "none";
+    track.style.transform = `translate3d(calc(${-100 * index}% + ${offset}px), 0, 0)`;
   };
-  let aim = current; // where an arrow is heading, so fast clicks add up
-  let touching = false;
-  let resting = 0;
-  const go = (index) => {
-    aim = Math.min(slides.length - 1, Math.max(0, index));
-    track.scrollTo({ left: left(aim), behavior: still.matches ? "auto" : "smooth" });
-    rest();
+  const start = () => {
+    if (!moving) hush(true); // everything else on the page holds still
+    moving = true;
   };
   const settled = () => {
-    if (touching) return;
-    const index = nearest();
-    // Never stop between two images.
-    if (Math.abs(left(index) - track.scrollLeft) > 1) return track.scrollTo({ left: left(index), behavior: "smooth" });
-    aim = index;
-    if (index === current) return fit();
-    current = index;
+    moving = false;
+    hush(false);
+    swap();
+    if (aim === current) return;
+    current = aim;
     show();
     // The address follows, so a link leads to this very slide.
-    history.replaceState(history.state, "", pathOf(now()));
+    history.replaceState({ ...history.state }, "", pathOf(now()));
   };
-  const rest = () => {
-    clearTimeout(resting);
-    resting = setTimeout(settled, 140);
+  const go = (index, ms = 340) => {
+    aim = Math.min(slides.length - 1, Math.max(0, index));
+    start();
+    count.textContent = `${aim + 1}/${slides.length}`;
+    put(aim, 0, still.matches ? 0 : ms);
+    clearTimeout(timer);
+    timer = setTimeout(settled, still.matches ? 0 : ms + 20);
   };
-  track.addEventListener("scroll", () => {
-    // While it moves only the number changes.
-    count.textContent = `${nearest() + 1}/${slides.length}`;
-    rest();
-  }, { passive: true });
-  track.addEventListener("touchstart", () => (touching = true), { passive: true });
-  for (const end of ["touchend", "touchcancel"]) track.addEventListener(end, (event) => { touching = event.touches.length > 0; rest(); }, { passive: true });
-  // The browser says when a swipe has really ended, even if a touch got lost on the way.
-  track.addEventListener("scrollend", () => { touching = false; clearTimeout(resting); settled(); });
-  slideBy = (step) => go(aim + step);
+  slideBy = (by) => go(aim + by);
+
+  // Finger or mouse: the image follows, on letting go it moves on by exactly one or returns.
+  let drag = null;
+  let dragged = false;
+  track.addEventListener("pointerdown", (event) => {
+    if (slides.length < 2 || !event.isPrimary || event.button || event.target.closest(".controls")) return;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, on: false, trail: [] };
+  });
+  track.addEventListener("pointermove", (event) => {
+    if (drag?.id !== event.pointerId) return;
+    const dx = event.clientX - drag.x;
+    if (!drag.on) {
+      const dy = Math.abs(event.clientY - drag.y);
+      if (dy > 8 && dy > Math.abs(dx)) return void (drag = null); // scrolling the page
+      if (Math.abs(dx) < 6) return;
+      // Caught in flight: it goes on from where it is right now.
+      const width = track.clientWidth;
+      clearTimeout(timer);
+      drag = { ...drag, on: true, width, x: event.clientX, from: new DOMMatrixReadOnly(getComputedStyle(track).transform).m41 + aim * width };
+      track.setPointerCapture(event.pointerId);
+      start();
+    }
+    const way = event.clientX - drag.x;
+    const edge = (aim === 0 && way + drag.from > 0) || (aim === slides.length - 1 && way + drag.from < 0);
+    drag.way = way;
+    drag.trail = [...drag.trail.filter(([time]) => event.timeStamp - time < 90), [event.timeStamp, event.clientX]];
+    put(aim, drag.from + (edge ? way * 0.3 : way));
+  });
+  const release = (event) => {
+    if (drag?.id !== event.pointerId) return;
+    const { on, way, width, trail } = drag;
+    drag = null;
+    if (!on) return;
+    dragged = true;
+    setTimeout(() => (dragged = false));
+    const [[t0, x0], [t1, x1]] = [trail[0], trail.at(-1)];
+    const speed = event.timeStamp - t1 < 90 && t1 > t0 ? (x1 - x0) / (t1 - t0) : 0;
+    const flick = Math.abs(speed) > 0.2 && Math.sign(speed) === Math.sign(way);
+    const by = event.type === "pointerup" && (flick || (Math.abs(way) > width * 0.25 && Math.sign(speed || way) === Math.sign(way))) ? -Math.sign(way) : 0;
+    go(aim + by, flick ? Math.max(200, Math.min(340, (width - Math.abs(way)) / Math.abs(speed))) : 300);
+  };
+  track.addEventListener("pointerup", release);
+  track.addEventListener("pointercancel", release);
+  track.addEventListener("click", (event) => { if (dragged) { event.preventDefault(); event.stopPropagation(); } }, { capture: true });
+
+  // Trackpad: one swipe is one image, however long it rolls on.
+  const wheel = { at: 0, size: 0, sum: 0, fired: 0, done: false };
+  slider.addEventListener("wheel", (event) => {
+    const size = Math.abs(event.deltaX);
+    if (slides.length < 2 || size <= Math.abs(event.deltaY)) return;
+    event.preventDefault();
+    const time = event.timeStamp;
+    if (time - wheel.at > 160 || (size > wheel.size * 1.6 + 8 && time - wheel.fired > 300)) Object.assign(wheel, { sum: 0, done: false });
+    Object.assign(wheel, { at: time, size });
+    if (wheel.done) return;
+    wheel.sum += event.deltaX;
+    if (Math.abs(wheel.sum) < 30) return;
+    Object.assign(wheel, { done: true, fired: time });
+    go(aim + Math.sign(wheel.sum));
+  }, { passive: false });
+
   let width = 0;
-  settle = () => {
-    if (slider.clientWidth === width) return; // only the address bar moved
+  settle = (again = false) => {
+    if (slider.clientWidth === width && !again) return; // only the address bar moved
     width = slider.clientWidth;
     fit();
-    track.scrollTo({ left: left(current), behavior: "instant" });
+    put(current);
+    track.children[current].querySelector("video")?.play().catch(() => {});
   };
+  body.append(meta, title, text, tags, el("div", { className: "actions" }, back, save.node, original));
   show();
-
-  return el("section", { className: "focus" },
-    slider,
-    slides.length > 1 && el("div", { className: "siblings" }, ...thumbs),
-    el("div", { className: "focus-body" },
-      meta, title, text, tags,
-      el("div", { className: "actions" }, back, save.node, original),
-    ),
-  );
+  return el("section", { className: "focus" }, slider, slides.length > 1 && strip, body);
 }
 // Set by the opened page.
 let slideBy = () => {};
@@ -652,6 +730,13 @@ function conduct() {
     else stop(frame);
   }
 }
+const hush = (quiet) => {
+  for (const frame of inView) {
+    const video = frame.querySelector("video");
+    if (quiet) video?.pause();
+    else video?.play().catch(() => {});
+  }
+};
 const clips = new IntersectionObserver((entries) => {
   for (const { target, isIntersecting } of entries) {
     if (isIntersecting && !sparing()) inView.add(target);
@@ -664,10 +749,9 @@ function card(item) {
   const image = el("img", { alt: "", loading: "lazy", decoding: "async", referrerPolicy: "no-referrer", draggable: false });
   const frame = el("span", { className: "frame" }, image, item.pin && el("span", { className: "pin", textContent: item.pin }));
   frame.style.aspectRatio = `1 / ${shape(item)}`;
-  const slides = slidesOf(item);
-  if (slides.length > 1 || moving(item)) {
-    const badge = el("span", { className: "badge", textContent: slides.length > 1 ? `${slides.indexOf(item) + 1}/${slides.length}` : "" });
-    if (moving(item)) badge.insertAdjacentHTML("afterbegin", '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7-4.5z" /></svg>');
+  if (moving(item)) {
+    const badge = el("span", { className: "badge" });
+    badge.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7-4.5z" /></svg>';
     frame.append(badge);
   }
   if (item.video) clips.observe(Object.assign(frame, { clip: item }));
@@ -706,20 +790,58 @@ let head = null; // the opened image, if there is one
 let columns = 0;
 const wanted = () => Math.max(2, Math.min(5, Math.floor(document.documentElement.clientWidth / 300)));
 
+const holdable = holdMenu({
+  find: (node) => cards.get(node)?.item,
+  run: (action, item, card) => (action === "save" ? salvage(item, card) : chooseHaul(item, card)),
+});
+
 let filler = new IntersectionObserver(() => {});
 let addMore = () => {};
+// Started from the home screen, without a browser around it.
+const asApp = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+// The wordmark: as wide as the page at the start of the feed, on scrolling it shrinks at the
+// same pace as the content moves up, until it sits in its little box.
+const SMALL = 21;
+let big = 0; // its largest size, measured when the width changes
+let bigFor = 0;
+let pulled = () => 0;
+function wordmark() {
+  const word = $("brand").lastElementChild;
+  const start = document.body.classList.contains("start");
+  const page = document.documentElement.clientWidth;
+  if (bigFor !== page) {
+    bigFor = page;
+    const room = page - 2 * $("brand").offsetLeft;
+    word.style.fontSize = "100px";
+    big = Math.min((room / word.offsetWidth) * 100, innerHeight * 0.44);
+    word.style.fontSize = `${big}px`;
+    document.documentElement.style.setProperty("--hero", `${Math.round(big * 1.07)}px`);
+    $("brand").style.setProperty("--box", `${Math.round((word.offsetWidth / big) * SMALL)}px`);
+  }
+  const way = big * 1.07 - 40; // until the box is reached
+  const t = start ? Math.min(1, Math.max(0, scrollY) / way) : 1;
+  const size = (big + (SMALL - big) * t) / big;
+  const stretch = 1 + (pulled() / (big * 1.07)) * (1 - t); // pulling draws the word out, the page follows its lower edge
+  word.style.transform = `translate(${10 * t - big * 0.055 * (1 - t)}px, ${6 * t - big * 0.12 * (1 - t)}px) scale(${size}, ${size * stretch})`;
+  $("brand").style.translate = t === 1 && pulled() ? `0 ${pulled() * 0.5}px` : "";
+  if (asApp) $("view").style.translate = pulled() ? `0 ${pulled()}px` : "";
+  $("brand").classList.toggle("boxed", t > 0.97);
+}
+addEventListener("scroll", wordmark, { passive: true });
+addEventListener("resize", wordmark);
+document.fonts?.ready.then(() => { bigFor = 0; wordmark(); });
+
+let shownQuery = "";
 let place = 0; // where the page will be scrolled to
 
 function grid() {
-  cards.clear();
-  watcher.disconnect();
-  clips.disconnect();
-  inView.clear();
-  filler.disconnect();
+  cards = new Map();
+  rest();
   columns = wanted();
   const width = $("view").clientWidth / columns;
   const stacks = Array.from({ length: columns }, () => ({ node: el("div", { className: "column" }), height: 0 }));
   const nodes = stacks.map((stack) => stack.node);
+  nodes.forEach(holdable);
   let board = null;
   if (head) {
     // The opened image takes two columns, similar ones start right beside it.
@@ -748,6 +870,17 @@ function grid() {
   $("view").replaceChildren(board, more);
   if (head) settle();
   addMore = () => fill(scrollY + innerHeight * 5);
+  watch(more);
+}
+// Everything that observes the page, off and on again.
+function rest() {
+  watcher.disconnect();
+  clips.disconnect();
+  inView.forEach(stop);
+  inView.clear();
+  filler.disconnect();
+}
+function watch(more) {
   filler = new IntersectionObserver(([entry]) => entry.isIntersecting && addMore(), { rootMargin: "200% 0px" });
   filler.observe(more);
 }
@@ -939,19 +1072,24 @@ const views = {
 };
 
 const currentView = () => { const name = location.hash.slice(1).split("/")[0]; return views[name] ? name : "feed"; };
-function render() {
+function render(fill = null) {
   const view = currentView();
-  for (const link of document.querySelectorAll("nav a")) {
-    if (link.hash === `#${view}`) link.setAttribute("aria-current", "page");
+  for (const link of document.querySelectorAll(".dock a")) {
+    if (link.hash === `#${view === "item" ? "feed" : view}`) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
+  rest();
+  shownQuery = query;
+  document.body.classList.toggle("start", view === "feed" && !query); // with the big wordmark
+  wordmark();
   chips([]);
   closeMenu();
   slideBy = () => {};
   head = null;
   detailPaint = null;
   addMore = () => {};
-  views[view]();
+  if (fill) fill();
+  else views[view]();
 }
 
 function ago(date) {
@@ -982,7 +1120,9 @@ function toast(text, action, run) {
   toastTimer = setTimeout(() => ($("toast").hidden = true), 5000);
 }
 
+let revision = 0; // counts the changes of the hauls
 function repaint() {
+  revision++;
   for (const { paint } of cards.values()) paint();
   detailPaint?.();
 }
@@ -1121,11 +1261,12 @@ const chooseHaul = (item, anchor) => ready(item, () => {
 
   // Below the button, or above it when there is no room; always inside the window.
   const middle = document.documentElement.clientWidth / 2;
-  const spot = anchor?.isConnected ? anchor.getBoundingClientRect() : { left: middle - 140, right: middle + 140, top: innerHeight - 10, bottom: innerHeight - 10 };
+  const spot = anchor?.isConnected ? anchor.getBoundingClientRect() : { left: middle - 140, right: middle + 140, top: innerHeight - 90, bottom: innerHeight - 90 };
   const { offsetWidth: width, offsetHeight: height } = menu;
-  const below = spot.bottom + 6 + height <= innerHeight || spot.top - 6 - height < 0;
+  const floor = $("dock").getBoundingClientRect().top;
+  const below = spot.bottom + 6 + height <= floor || spot.top - 6 - height < 0;
   menu.style.left = `${scrollX + Math.max(8, Math.min(spot.right - width, document.documentElement.clientWidth - width - 8))}px`;
-  menu.style.top = `${scrollY + Math.max(8, Math.min(below ? spot.bottom + 6 : spot.top - 6 - height, innerHeight - height - 8))}px`;
+  menu.style.top = `${scrollY + Math.max(8, Math.min(below ? spot.bottom + 6 : spot.top - 6 - height, floor - height - 8))}px`;
   if (anchor?.closest(".focus")) menu.style.left = `${scrollX + Math.max(8, Math.min(spot.left, document.documentElement.clientWidth - width - 8))}px`;
 
   const card = anchor?.closest(".card");
@@ -1183,18 +1324,16 @@ for (const id of ["connect"]) {
 // Laptops with a touch screen have both, so the last used pointer decides.
 addEventListener("pointermove", (event) => document.documentElement.classList.toggle("mouse", event.pointerType === "mouse"), { passive: true });
 
-holdMenu($("view"), {
-  find: (node) => cards.get(node)?.item,
-  run: (action, item, card) => (action === "save" ? salvage(item, card) : chooseHaul(item, card)),
-});
 
 let typing;
 $("search").addEventListener("input", () => {
   clearTimeout(typing);
   typing = setTimeout(() => {
     query = $("search").value.trim();
-    if (["feed", "hauls"].includes(currentView())) render();
-    else if (query) location.hash = "#feed";
+    if (["feed", "hauls"].includes(currentView())) {
+      render();
+      scrollTo(0, 0);
+    } else if (query) location.hash = "#feed";
   }, 120);
 });
 $("search").form.addEventListener("submit", (event) => {
@@ -1209,33 +1348,130 @@ addEventListener("keydown", (event) => {
   }
 });
 
-// Without a browser around it, the app needs its own way to load the feed again.
-const asApp = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
 document.documentElement.classList.toggle("app", Boolean(asApp));
 if ("serviceWorker" in navigator && !LOCAL) navigator.serviceWorker.register("sw.js").catch(() => {});
 
-// The logo and "Feed" lead back to the whole feed.
-for (const link of document.querySelectorAll('.top a[href="#feed"]')) {
+const refresh = () => {
+  document.body.classList.add("refreshing");
+  location.reload(); // newest finds in a new order
+};
+
+// "Home" leads back to the feed as it was left, the wordmark to its beginning. Once there,
+// "Home" first shows everything again after a search, then loads the feed anew.
+for (const link of document.querySelectorAll('.brand a, .dock a[href="#feed"]')) {
+  const logo = Boolean(link.closest(".brand"));
   link.addEventListener("click", () => {
-    if (!query) {
-      if (currentView() === "feed") location.reload(); // new order, newest finds
+    if (currentView() !== "feed") {
+      resumeFeed = !logo;
+      if (logo) query = $("search").value = "";
       return;
     }
+    if (!query) return logo && scrollY > 0 ? scrollTo({ top: 0, behavior: "smooth" }) : refresh();
     query = $("search").value = "";
-    if (currentView() === "feed") render();
+    render();
+    scrollTo(0, 0);
   });
 }
 
+// Pulling down at the very top loads anew as well. The browser has this built in, the app does not.
+if (asApp) {
+  const FAR = 90;
+  let from = null;
+  let pull = 0;
+  const draw = (value) => {
+    pull = value;
+    wordmark();
+    document.body.classList.toggle("armed", pull >= FAR);
+  };
+  addEventListener("touchstart", (event) => {
+    from = scrollY <= 0 && event.touches.length === 1 && !event.target.closest(".slider,.dock,.menu,dialog,.hold") ? event.touches[0].clientY : null;
+  }, { passive: true });
+  addEventListener("touchmove", (event) => {
+    if (from === null) return;
+    if (scrollY > 0 || document.querySelector(".held")) return void (from = null, draw(0));
+    draw(Math.max(0, event.touches[0].clientY - from) * 0.6);
+  }, { passive: true });
+  for (const end of ["touchend", "touchcancel"]) {
+    addEventListener(end, () => {
+      if (from === null) return;
+      from = null;
+      if (end === "touchend" && pull >= FAR) return refresh();
+      draw(0);
+    }, { passive: true });
+  }
+  pulled = () => pull;
+}
+
+// Phones enlarge pages with two fingers whatever the page says; this keeps it in place.
+for (const name of ["gesturestart", "gesturechange"]) document.addEventListener(name, (event) => event.preventDefault(), { passive: false });
+// The keyboard of iPhones covers what sticks to the bottom: the dock moves above it.
+visualViewport?.addEventListener("resize", () => {
+  const covered = Math.max(0, innerHeight - visualViewport.height - visualViewport.offsetTop);
+  $("dock").style.translate = covered > 80 ? `0 ${-covered}px` : "";
+});
+
+// Every step of the history keeps its view as it was left: the same cards in the same order,
+// images already loaded, at the same place. Going back only puts it on the page again.
 history.scrollRestoration = "manual";
+const KEPT = 10;
+const kept = new Map();
+let step = history.state?.id ?? crypto.randomUUID();
+history.replaceState({ ...history.state, id: step }, "");
+let resumeFeed = false;
+
+function keepView(id, view) {
+  kept.delete(id);
+  if (!["feed", "hauls", "item"].includes(view) || !cards.size && view !== "item") return;
+  rest();
+  kept.set(id, { view, nodes: [...$("view").childNodes], cards, items, head, columns, addMore, detailPaint, slideBy, settle, haulFilter, revision, query: shownQuery, width: innerWidth, y: leftAt });
+  while (kept.size > KEPT) kept.delete(kept.keys().next().value);
+}
+function bringBack(old) {
+  render(() => {
+    ({ cards, items, head, columns, addMore, detailPaint, slideBy, settle } = old);
+    if (old.view === "hauls") chips(saved.hauls);
+    $("view").replaceChildren(...old.nodes);
+  });
+  shownQuery = query = $("search").value = old.query;
+  for (const [node, entry] of cards) {
+    if (!entry.seen) watcher.observe(node);
+    const frame = node.querySelector(".frame");
+    if (frame.clip) clips.observe(frame);
+  }
+  watch($("view").querySelector(".more"));
+  if (old.revision !== revision) for (const { paint } of cards.values()) paint();
+  detailPaint?.();
+  if (old.view === "item") settle(true);
+  scrollTo(0, old.y);
+}
+
 let placing;
+let leftAt = scrollY;
+let shownView = currentView();
 addEventListener("scroll", () => {
+  leftAt = scrollY;
   clearTimeout(placing);
-  placing = setTimeout(() => history.replaceState({ ...history.state, y: scrollY }, ""), 150);
+  placing = setTimeout(() => history.state?.id === step && rememberPlace(), 150);
 }, { passive: true });
 addEventListener("hashchange", () => {
   clearTimeout(placing);
-  const y = history.state?.y ?? 0; // only known when going back
-  history.replaceState({ ...history.state, inside: true, y }, "");
+  leftAt = scrollY;
+  keepView(step, shownView);
+  shownView = currentView();
+
+  const state = history.state;
+  let old = kept.get(state?.id);
+  if (!state?.id && resumeFeed) old = [...kept.values()].findLast(({ view }) => view === "feed");
+  resumeFeed = false;
+  step = state?.id ?? crypto.randomUUID();
+  const y = old?.y ?? state?.y ?? 0; // only known when going back
+  history.replaceState({ ...state, id: step, inside: true, y }, "");
+
+  // Boards that changed in the meantime are shown anew, at the same place.
+  const same = old && old.width === innerWidth && (old.view !== "hauls" || old.revision === revision);
+  if (same) return bringBack(old);
+  if (old || state?.q !== undefined) query = $("search").value = old?.query ?? state.q;
+  if (old?.view === "hauls") haulFilter = old.haulFilter;
   place = y;
   render();
   place = 0;
