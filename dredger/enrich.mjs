@@ -149,7 +149,8 @@ export async function enrich(entry, taken = new Set()) {
       if (!done.date) Object.assign(done, await pageDate($, page));
       if (!entry.listed) parts = findParts(page.text, page.url);
       // Galleries of websites link to the real thing in their headline.
-      const link = $("h1 a[href^='http']").toArray().map((a) => normalize($(a).attr("href"), page.url)).find((u) => u && u.hostname !== new URL(page.url).hostname);
+      const outside = $("h1 a[href^='http']").toArray().concat($("a[href^='http']").toArray().filter((a) => /^\W*(visit|launch|view|open|go to)\b.{0,20}$/i.test($(a).text().trim())));
+      const link = outside.map((a) => normalize($(a).attr("href"), page.url)).find((u) => u && u.hostname !== new URL(page.url).hostname);
       visit = link?.href ?? null;
       if (!cover) {
         const own = metaImage($, page.url);

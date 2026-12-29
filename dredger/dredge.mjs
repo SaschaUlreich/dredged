@@ -2,9 +2,10 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { closeBrowser, screenshot } from "./browser.mjs";
+import { closeBrowser, heroShot } from "./browser.mjs";
 import { enrich } from "./enrich.mjs";
 import { findEntries } from "./find.mjs";
+import { imageKey } from "./parts.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const OUT = process.env.OUT || join(ROOT, "out");
@@ -13,8 +14,9 @@ const SOURCES = process.env.SOURCES || join(ROOT, "data/sources.json");
 const DAY = 86_400_000;
 const MAX_TRIES = 3;
 const LOG_LENGTH = 80; // about ten days of runs
-const HEROES_PER_RUN = 45;
-const RULES = 7; // raise it when covers, texts or dates are picked differently: items are then read again
+const HERO_RULES = 2; // raise it to photograph all hero sections again
+const HEROES_PER_RUN = 60;
+const RULES = 8; // raise it when covers, texts or dates are picked differently: items are then read again
 const now = Date.now();
 
 const readJson = async (path, fallback) => {
@@ -159,13 +161,14 @@ const reports = Object.fromEntries(sources.map((source) => [source.id, results.g
 // Photographs the first screen of the real websites.
 const withHero = new Set(sources.filter((source) => source.hero).map((source) => source.id));
 const heroes = [...items.values()]
-  .filter((item) => item.visit && !item.hero && item.sources.some((id) => withHero.has(id)))
+  .filter((item) => item.visit && item.heroRules !== HERO_RULES && item.sources.some((id) => withHero.has(id)))
   .slice(0, HEROES_PER_RUN);
 let taken = 0;
-await Promise.all([1, 2, 3].map(async () => {
+await Promise.all([1, 2, 3, 4].map(async () => {
   for (let item = heroes.shift(); item; item = heroes.shift()) {
+    item.heroRules = HERO_RULES;
     try {
-      const shot = await screenshot(item.visit, { settle: 6000 });
+      const shot = await heroShot(item.visit);
       const image = `shots/${item.id}-hero.webp`;
       await writeFile(join(OUT, image), shot.data);
       item.hero = { image, kinds: ["hero"], label: "", width: shot.width, height: shot.height };
@@ -188,6 +191,22 @@ const kept = newest.filter((item) => {
   item.sinksAt = safe ? null : new Date(sinksAt).toISOString();
   return safe || sinksAt > now;
 });
+
+// An image that several projects show is a teaser or a share image. It stays only
+// with the project its name or description talks about.
+const wordsOf = (text) => new Set(text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3));
+const owners = Map.groupBy(kept.flatMap((item) => (item.parts ?? []).map((part) => ({ item, part }))), ({ part }) => imageKey(part.image));
+for (const group of owners.values()) {
+  if (group.length < 2) continue;
+  const fit = group.map(({ item, part }) => {
+    const own = wordsOf(`${item.title} ${item.url.split("/").filter(Boolean).pop()}`);
+    return [...wordsOf(`${part.label} ${part.image.split("/").pop()}`)].filter((word) => own.has(word)).length;
+  });
+  const best = Math.max(...fit);
+  group.forEach(({ item, part }, index) => {
+    if (best === 0 || fit[index] < best || fit.indexOf(best) !== index) item.parts = item.parts.filter((p) => p !== part);
+  });
+}
 
 const shots = new Set(kept.flatMap((item) => [item.image, item.hero?.image]));
 for (const file of await readdir(join(OUT, "shots"))) {

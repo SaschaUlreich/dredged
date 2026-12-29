@@ -9,7 +9,7 @@ import { getImageHead } from "./net.mjs";
 const { normalize } = globalThis.DredgedLinks;
 const { kinds } = JSON.parse(readFileSync(new URL("../data/kinds.json", import.meta.url), "utf8"));
 const MAX_PARTS = 10;
-const JUNK = /favicon|avatar|author|sprite|placeholder|pixel|spinner|gravatar|\/team\/|\/flags?\//i;
+const JUNK = /favicon|avatar|author|sprite|placeholder|pixel|spinner|gravatar|google|facebook|whatsapp|paypal|\/team\/|\/flags?\//i;
 
 const fold = (text) => (text ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").toLowerCase();
 const words = (text) => fold(text).split(/[^a-z0-9]+/).filter((w) => w && !/^\d+$/.test(w));
@@ -20,8 +20,11 @@ function fileWords(url) {
   try {
     name = decodeURIComponent(name);
   } catch { /* keep it encoded */ }
+  // "Mobile" and "desktop" in a file name are crops, a "poster image" is the still of a video.
+  if (/poster[\W_]*(image|frame)|\d[\W_]\d+[\W_]*poster|video|thumb/i.test(name)) return [];
   return words(
     name
+      .replace(/mobile|desktop|tablet/gi, " ")
       .replace(/\.[a-z0-9]{2,5}$/i, "")
       .replace(/-?\d+x\d+/g, " ")
       .replace(/([a-z])([A-Z])/g, "$1 $2")
@@ -47,6 +50,7 @@ export function kindsIn(list) {
   const text = ` ${list.join(" ")} `;
   const found = kinds.filter((kind) => kind.words.some((word) => text.includes(` ${word} `)));
   const strong = found.filter((kind) => !kind.weak);
+  if (!strong.length && list.length > 8) return kindsIn(list.slice(0, 8)); // only what the sentence starts with
   // "Logo on a business card" is a business card.
   return (strong.length ? strong : found).slice(0, 2).map((kind) => kind.id);
 }
@@ -84,6 +88,9 @@ export function findParts(html, base) {
     const picture = node.parent("picture").find("source").first();
     const src = bestSource(node, base) || (picture.length ? bestSource(picture, base) : null);
     if (!src || /\.svg(\?|$)/i.test(src) || JUNK.test(src)) return;
+    // An image that leads to another page is a teaser for that page.
+    const target = normalize(node.closest("a[href]").attr("href") ?? "", base);
+    if (target && node.closest("a[href]").length && !/\.(jpe?g|png|webp|avif|gif)$/i.test(target.pathname) && target.pathname !== new URL(base).pathname) return;
     const id = imageKey(src);
     if (images.has(id)) return;
     const caption = node.closest("figure").find("figcaption").first().text().replace(/\s+/g, " ").trim();

@@ -4,6 +4,10 @@ import { assertAllowed } from "./net.mjs";
 
 const CHROME = process.env.CHROME_PATH || "/usr/bin/google-chrome";
 const SHOT_LIMIT = 50 * 1024;
+// Hides the usual consent layers; nothing is accepted or clicked.
+const CONSENT = `#onetrust-consent-sdk,#CybotCookiebotDialog,#CybotCookiebotDialogBodyUnderlay,#usercentrics-root,
+        #usercentrics-cmp-ui,.cky-consent-container,.cc-window,#cookie-law-info-bar,#BorlabsCookieBox,
+        [id*="cookie" i][class*="banner" i],[class*="cookie-banner" i],[class*="cookie-consent" i]{display:none!important}`;
 let browser;
 
 async function open(url) {
@@ -50,12 +54,7 @@ export async function compress(input, limit = SHOT_LIMIT) {
 export async function screenshot(url, { settle = 1500 } = {}) {
   const page = await open(url);
   try {
-    // Hides the usual consent layers; nothing is accepted or clicked.
-    await page.addStyleTag({
-      content: `#onetrust-consent-sdk,#CybotCookiebotDialog,#CybotCookiebotDialogBodyUnderlay,#usercentrics-root,
-        #usercentrics-cmp-ui,.cky-consent-container,.cc-window,#cookie-law-info-bar,#BorlabsCookieBox,
-        [id*="cookie" i][class*="banner" i],[class*="cookie-banner" i],[class*="cookie-consent" i]{display:none!important}`,
-    }).catch(() => {});
+    await page.addStyleTag({ content: CONSENT }).catch(() => {});
     // Loading screens are one flat color. Give them two more chances to go away.
     for (let attempt = 0; ; attempt++) {
       await new Promise((done) => setTimeout(done, settle));
@@ -64,6 +63,28 @@ export async function screenshot(url, { settle = 1500 } = {}) {
       if (Math.max(...channels.map((c) => c.stdev)) > 9) return await compress(shot);
       if (attempt === 2) throw new Error("page stayed empty");
     }
+  } finally {
+    await page.close();
+  }
+}
+
+// The first screen of a website. Many start with a loader or an intro, so several
+// moments are photographed and the one with the most to see is kept.
+const MOMENTS = [5000, 5000, 6000, 8000];
+const MIN_DETAIL = 1300; // below that it is a loader or an empty stage
+export async function heroShot(url) {
+  const page = await open(url);
+  try {
+    await page.addStyleTag({ content: CONSENT }).catch(() => {});
+    let best = null;
+    for (const pause of MOMENTS) {
+      await new Promise((done) => setTimeout(done, pause));
+      const shot = await page.screenshot({ type: "png" });
+      const detail = (await sharp(shot).resize(320).grayscale().webp({ quality: 50 }).toBuffer()).length;
+      if (!best || detail > best.detail) best = { shot, detail };
+    }
+    if (best.detail < MIN_DETAIL) throw new Error("only a loading screen");
+    return await compress(best.shot);
   } finally {
     await page.close();
   }

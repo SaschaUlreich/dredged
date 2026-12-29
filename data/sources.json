@@ -43,10 +43,17 @@
       "weight": 3,
       "sources": [
         {
-          "id": "siteinspire",
-          "name": "Siteinspire",
-          "url": "https://www.siteinspire.com/websites",
-          "type": "page",
+          "id": "minimal-gallery",
+          "name": "Minimal Gallery",
+          "url": "https://minimal.gallery/",
+          "type": "site",
+          "hero": true
+        },
+        {
+          "id": "httpster",
+          "name": "Httpster",
+          "url": "https://httpster.net/",
+          "type": "site",
           "hero": true
         }
       ]
@@ -75,10 +82,16 @@
           "type": "feed"
         },
         {
-          "id": "the-brand-identity",
-          "name": "The Brand Identity",
-          "url": "https://the-brandidentity.com/feed",
-          "type": "page"
+          "id": "visuelle",
+          "name": "Visuelle",
+          "url": "https://visuelle.co.uk/",
+          "type": "site"
+        },
+        {
+          "id": "eye-on-design",
+          "name": "Eye on Design",
+          "url": "https://eyeondesign.aiga.org/",
+          "type": "site"
         }
       ]
     },
