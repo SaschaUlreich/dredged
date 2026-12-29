@@ -11,6 +11,10 @@
     {
       "id": "tek",
       "name": "TEK"
+    },
+    {
+      "id": "saved",
+      "name": "Saved"
     }
   ],
   "items": [
@@ -25,7 +29,8 @@
       "width": 2000,
       "height": 1443,
       "hauls": [
-        "logo"
+        "logo",
+        "saved"
       ],
       "date": "2024-10-03T08:45:41.000Z",
       "dateKind": "published",
