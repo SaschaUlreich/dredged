@@ -7,6 +7,27 @@
   ],
   "items": [
     {
+      "id": "illustration-trachtenmusikkapelle-plainfeld",
+      "url": "https://www.punktformstrich.at/projekte/trachtenmusikkapelle-plainfeld#6a2ea437af09f59_6a7333d0fc4407eca61653c9_tmk_plainfeld3.jpeg",
+      "title": "Illustration: Trachtenmusikkapelle Plainfeld",
+      "text": "Rote Tubafigur mit schwingendem Kleid als Illustration",
+      "site": "punktformstrich.at",
+      "image": "https://cdn.prod.website-files.com/6a06ebe2670e25b39326d4fc/6acf612136a2ea437af09f59_6a7333d0fc4407eca61653c9_tmk_plainfeld3.jpeg",
+      "original": "https://cdn.prod.website-files.com/6a06ebe2670e25b39326d4fc/6acf612136a2ea437af09f59_6a7333d0fc4407eca61653c9_tmk_plainfeld3.jpeg",
+      "width": 1600,
+      "height": 2000,
+      "hauls": [
+        "posters"
+      ],
+      "date": "2026-10-27T08:39:05.885Z",
+      "dateKind": "updated",
+      "kinds": [
+        "illustration"
+      ],
+      "look": "AAAA0ycAAAAAAAAFAADuTCAlL/+AgPOIhP2BgP+AgPqDgdOdjfGJhP+AgOmPh5rHo9Cgj/uCgf+AgOuOhvmDgf+AgABTAAAAADakWBv/JwAAAAAAAHt1Cx4dcD64SaheIgY6Lj4PCgQAFBpKOwN5VmkJAwAQEgIBAA==",
+      "savedAt": "2026-12-29T13:21:59.716Z"
+    },
+    {
       "id": "the-content-architecture",
       "url": "https://www.awwwards.com/sites/the-content-architecture",
       "title": "The Content Architecture",
