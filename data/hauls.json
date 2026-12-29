@@ -1,4 +1,29 @@
 {
-  "hauls": [],
-  "items": []
+  "hauls": [
+    {
+      "id": "posters",
+      "name": "Posters"
+    }
+  ],
+  "items": [
+    {
+      "id": "lucas-dorado-s-visual-world-for-racquet-magazine-i",
+      "url": "https://www.creativeboom.com/inspiration/lucas-dorados-visual-world-for-racquet-magazine-is-full-of-beauty-mystery-and-nostalgia/",
+      "title": "Lucas Dorado’s visual world for Racquet Magazine is full of beauty, mystery and nostalgia",
+      "text": "The illustrator and motion artist from Lanzarote channelled his unique ‘night feeling’ into his identity for the Seaport Racquet Club. The world of tennis is full of visual cliches that a designer cou...",
+      "site": "creativeboom.com",
+      "image": "https://media.creativeboom.com/d7e8e48d-9912-4cd2-9c2c-34fb5f26b137/conversions/ec6fa8dfebc795548e7f5961327e423c11817209-medium.webp",
+      "original": "https://media.creativeboom.com/d7e8e48d-9912-4cd2-9c2c-34fb5f26b137/conversions/ec6fa8dfebc795548e7f5961327e423c11817209-medium.webp",
+      "width": 1280,
+      "height": 1610,
+      "hauls": [
+        "posters"
+      ],
+      "date": "2026-12-14T06:30:00.000Z",
+      "dateKind": "published",
+      "kinds": [],
+      "look": "MQoIAkoAAEoAEQESAAGCVkcAi4dfk3x3g6hqkJJVmU1/gXmYiJ+MipBWmWiKfmuLc3yFgZZ6j42iiIGVfl6OgaOTiWl1gUxCRniEg8+Doi0bIEIkMy4cPUMyUDoyVOr/SSErToeTNn4yGCJkSSgSDAVTbbAcGVa13w==",
+      "savedAt": "2026-12-29T13:00:53.430Z"
+    }
+  ]
 }
