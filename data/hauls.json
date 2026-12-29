@@ -12,10 +12,10 @@
       "title": "The Content Architecture",
       "text": "An agent-ready Sanity kit for Next.js and Astro. Six years of client-work decisions, schema to fetch layer to SEO, committed so engineers and their agents skip to the real work.",
       "site": "awwwards.com",
-      "image": "https://www.awwwards.com/awards/submissions/2026/10/6acff65ca13bf505322706.png",
+      "image": "data/images/the-content-architecture.webp",
       "original": "https://www.awwwards.com/awards/submissions/2026/10/6acff65ca13bf505322706.png",
-      "width": 1600,
-      "height": 1200,
+      "width": 800,
+      "height": 600,
       "hauls": [
         "posters"
       ],
