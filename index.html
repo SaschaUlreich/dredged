@@ -20,8 +20,8 @@
         document.documentElement.dataset.theme = theme === "auto" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : theme;
       } catch { /* private mode */ }
     </script>
-    <link rel="stylesheet" href="style.css?v=07095922" />
-    <script type="module" src="app.js?v=5ea36774"></script>
+    <link rel="stylesheet" href="style.css?v=96ccce85" />
+    <script type="module" src="app.js?v=79e9f941"></script>
   </head>
   <body>
     <div class="veil" aria-hidden="true"></div>
@@ -39,6 +39,7 @@
       </form>
       <nav aria-label="Main">
         <a href="#feed"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7L8 2.5 13.5 7v6.5h-11z" /></svg>Home</a>
+        <a href="#reads"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4.2C6.6 3 4.7 2.6 2.5 2.8v9.7c2.2-.2 4.1.2 5.5 1.4 1.4-1.2 3.3-1.6 5.5-1.4V2.8C11.3 2.6 9.4 3 8 4.2zM8 4.2v9.7" /></svg>Reads</a>
         <a href="#hauls"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h8v11L8 10.6l-4 2.9z" /></svg>Haul</a>
         <a href="#settings"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5h5M11.5 5h2M2.5 11h2M8.5 11h5" /><circle cx="9.5" cy="5" r="2" /><circle cx="6.5" cy="11" r="2" /></svg>Settings</a>
       </nav>

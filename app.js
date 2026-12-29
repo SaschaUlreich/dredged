@@ -23,11 +23,14 @@ const get = async (url) => {
   return res.json();
 };
 
-const store = {
-  get: (name) => { try { return localStorage.getItem(name); } catch { return null; } },
-  set: (name, value) => { try { localStorage.setItem(name, value); } catch { /* private mode */ } },
-  drop: (name) => { try { localStorage.removeItem(name); } catch { /* private mode */ } },
-};
+const storage = (name) => ({
+  get: (key) => { try { return window[name].getItem(key); } catch { return null; } },
+  set: (key, value) => { try { window[name].setItem(key, value); } catch { /* private mode */ } },
+  drop: (key) => { try { window[name].removeItem(key); } catch { /* private mode */ } },
+});
+const store = storage("localStorage");
+const session = storage("sessionStorage"); // only for this tab
+let step = history.state?.id ?? crypto.randomUUID(); // where we are in the history
 
 // With a token this device may save. It never leaves the browser except towards GitHub.
 const connect = (token) => new Repo({ token, repo: "SaschaUlreich/dredged", branch: "main", api: (LOCAL && store.get("dredged:api")) || "https://api.github.com" });
@@ -137,12 +140,19 @@ const drawn = feed.items
   }))
   .map((item) => ({ ...item, head: headline(item, item.from.maker) }))
   .sort((a, b) => Math.min(timesSeen(a.url), 4) - Math.min(timesSeen(b.url), 4) || b.draw - a.draw);
-const pinned = drawn.filter((item) => item.pin);
+// Articles are for reading, not for looking at. Case studies with a lot of text are both.
+const LONG = 500; // words
+const isArticle = (item) => item.category === "article";
+const toRead = (item) => (isArticle(item) ? !(item.words < 120) : item.words >= LONG && item.category !== "website");
+const visual = drawn.filter((item) => !isArticle(item) || !toRead(item));
+const pinned = visual.filter((item) => item.pin);
 const feedItems = [
   ...pinned,
-  ...spread(drawn.filter((item) => !item.pin && item.isNew)),
-  ...spread(drawn.filter((item) => !item.pin && !item.isNew)),
+  ...spread(visual.filter((item) => !item.pin && item.isNew)),
+  ...spread(visual.filter((item) => !item.pin && !item.isNew)),
 ];
+const written = (item) => item.date ?? item.time;
+const reads = spread(drawn.filter(toRead).sort((a, b) => written(b).localeCompare(written(a))));
 
 // Single images out of the projects: a business card, a poster, a hero section.
 const fileOf = (part) => (part.video ?? part.image).split("?")[0].split("/").pop().replace(/[^\w.-]/g, "").slice(-60);
@@ -172,6 +182,9 @@ const parts = drawn
     draw: draw(item) / (1 + index / 4),
   })))
   .sort((a, b) => Math.min(timesSeen(a.url), 4) - Math.min(timesSeen(b.url), 4) || b.draw - a.draw);
+
+// Pictures of an article only stand alone when they show something known, such as a poster.
+const seenParts = parts.filter((part) => part.category !== "article" || part.kinds.some((id) => id !== "motion"));
 
 // Projects and single images take turns; what is left of the images follows.
 // Every few places something moves, as long as there is something.
@@ -315,8 +328,9 @@ const picture = (item) => (/[?&]url=/.test(item.image) ? item.image : item.image
 // Websites belong together, just like business cards.
 const family = (item) => item.kinds?.[0] ?? (item.from?.hero ? "hero" : "project");
 const everything = () => {
-  const inFeed = new Set([...feedItems, ...parts].map((item) => key(item.url)));
-  return [...feedItems, ...parts, ...saved.items.filter((item) => !inFeed.has(key(item.url)))];
+  const texts = reads.filter(isArticle);
+  const inFeed = new Set([...feedItems, ...texts, ...parts].map((item) => key(item.url)));
+  return [...feedItems, ...texts, ...parts, ...saved.items.filter((item) => !inFeed.has(key(item.url)))];
 };
 
 // What a project is about, from its title and text. Rare words say more than common ones.
@@ -409,7 +423,13 @@ let detailPaint = null;
 const pathOf = (item) => `#item/${encodeURIComponent(key(item.url))}`;
 
 // Remembers the place in the feed, so going back does not start at the top.
-const rememberPlace = () => history.replaceState({ ...history.state, y: scrollY, q: shownQuery }, "");
+// Kept outside of the history: browsers draw the name of the tab again with every change there.
+const places = JSON.parse(session.get("dredged:places") ?? "{}");
+function rememberPlace(y = scrollY) {
+  delete places[step];
+  places[step] = { y, q: shownQuery }; // newest at the end
+  session.set("dredged:places", JSON.stringify(Object.fromEntries(Object.entries(places).slice(-40))));
+}
 function open(item) {
   rememberPlace();
   location.hash = pathOf(item);
@@ -613,8 +633,6 @@ function focus(item) {
     if (aim === current) return;
     current = aim;
     show();
-    // The address follows, so a link leads to this very slide.
-    history.replaceState({ ...history.state }, "", pathOf(now()));
   };
   let drag = null;
   const go = (index, ms = 340) => {
@@ -906,6 +924,31 @@ if (BENDS) {
   glass.observe($("dock"));
 }
 
+// Something to read: headline first, the picture small. It opens the original right away.
+const minutes = (item) => (item.words ? `${Math.max(1, Math.round(item.words / 220))} min read` : "");
+function reading(item) {
+  const save = saver(() => item);
+  const frame = el("span", { className: "frame" }, el("img", { src: item.light ?? item.image, alt: "", loading: "lazy", decoding: "async", draggable: false }));
+  frame.firstChild.onerror = () => frame.remove();
+  const meta = el("span", { className: "meta" }, [item.isNew && "New", item.from.name, minutes(item)].filter(Boolean).join(" · "), stamp(item));
+  const node = el("article", { className: "card read" },
+    el("a", { className: "open", href: web(item.url), target: "_blank", rel: "noopener noreferrer", draggable: false },
+      el("span", { className: "words" }, meta, el("strong", { textContent: item.title }), el("span", { className: "teaser", textContent: item.text })), frame),
+    el("div", { className: "tools" }, save.node));
+  save.paint();
+  cards.set(node, { item, paint: save.paint });
+  watcher.observe(node);
+  return node;
+}
+function list() {
+  cards = new Map();
+  rest();
+  columns = 1;
+  const board = el("div", { className: "reads" }, ...items.map(reading));
+  holdable(board);
+  $("view").replaceChildren(board, el("div", { className: "more" }));
+}
+
 let shownQuery = "";
 let place = 0; // where the page will be scrolled to
 
@@ -1030,7 +1073,7 @@ paintTheme();
 const views = {
   feed() {
     // Finds that already sank out of the feed are still in the haul.
-    items = query ? search(everything()) : mix(feedItems, parts);
+    items = query ? search(everything()) : mix(feedItems, seenParts);
     if (items.length) return grid();
     if (query) return nothing();
     empty("Nothing dredged up yet.", feed.missing ? "The first run has not finished. Try again in a few minutes." : "Add sources with the plugin.");
@@ -1048,6 +1091,12 @@ const views = {
     if (items.length) return grid();
     if (query) return nothing();
     empty("Nothing saved yet.", "Save something from the feed, or any page with the plugin.");
+  },
+  reads() {
+    items = search(reads);
+    if (items.length) return list();
+    if (query) return nothing();
+    empty("Nothing to read yet.", "Articles and long case studies show up here after the next pull.");
   },
   settings() {
     const all = draft.packages.flatMap((p) => p.sources);
@@ -1075,7 +1124,7 @@ const views = {
       const report = feed.sources[source.id];
       if (!report) return el("span", { textContent: "Waiting for the next run" });
       const failed = report.failures?.length ? `, ${report.failures.length} failed` : "";
-      const held = feedItems.filter((i) => i.sources.includes(source.id)).length;
+      const held = drawn.filter((i) => i.sources.includes(source.id)).length;
       if (!report.ok && held && QUIET.test(report.error)) return el("span", { textContent: `${held} in the feed. Nothing new last time, the site did not answer. The next pull tries again` });
       if (!report.ok) return el("span", { className: "failed", textContent: `Failed: ${report.error}` });
       return el("span", { textContent: `${held} in the feed, ${report.found} listed on the site (${report.method})${failed}` });
@@ -1344,7 +1393,7 @@ $("search").addEventListener("input", () => {
   clearTimeout(typing);
   typing = setTimeout(() => {
     query = $("search").value.trim();
-    if (["feed", "hauls"].includes(currentView())) {
+    if (["feed", "reads", "hauls"].includes(currentView())) {
       render();
       scrollTo(0, 0);
     } else if (query) location.hash = "#feed";
@@ -1384,6 +1433,11 @@ for (const link of document.querySelectorAll('.brand a, .dock a[href="#feed"]'))
     render();
     scrollTo(0, 0);
   });
+}
+
+// The tab of the view one is in leads back to its top.
+for (const link of document.querySelectorAll('.dock a:not([href="#feed"])')) {
+  link.addEventListener("click", () => location.hash === link.hash && scrollTo({ top: 0, behavior: still.matches ? "auto" : "smooth" }));
 }
 
 // Pulling down at the very top loads anew as well. The browser has this built in, the app does not.
@@ -1428,13 +1482,12 @@ visualViewport?.addEventListener("resize", () => {
 history.scrollRestoration = "manual";
 const KEPT = 10;
 const kept = new Map();
-let step = history.state?.id ?? crypto.randomUUID();
 history.replaceState({ ...history.state, id: step }, "");
 let resumeFeed = false;
 
 function keepView(id, view) {
   kept.delete(id);
-  if (!["feed", "hauls", "item"].includes(view) || !cards.size && view !== "item") return;
+  if (!["feed", "reads", "hauls", "item"].includes(view) || !cards.size && view !== "item") return;
   rest();
   kept.set(id, { view, nodes: [...$("view").childNodes], cards, items, head, columns, addMore, detailPaint, slideBy, settle, revision, query: shownQuery, width: innerWidth, y: leftAt });
   while (kept.size > KEPT) kept.delete(kept.keys().next().value);
@@ -1448,7 +1501,7 @@ function bringBack(old) {
   for (const [node, entry] of cards) {
     if (!entry.seen) watcher.observe(node);
     const frame = node.querySelector(".frame");
-    if (frame.clip) clips.observe(frame);
+    if (frame?.clip) clips.observe(frame);
   }
   watch($("view").querySelector(".more"));
   if (old.revision !== revision) for (const { paint } of cards.values()) paint();
@@ -1457,17 +1510,13 @@ function bringBack(old) {
   scrollTo(0, old.y);
 }
 
-let placing;
 let leftAt = scrollY;
 let shownView = currentView();
-addEventListener("scroll", () => {
-  leftAt = scrollY;
-  clearTimeout(placing);
-  placing = setTimeout(() => history.state?.id === step && rememberPlace(), 150);
-}, { passive: true });
+addEventListener("scroll", () => (leftAt = scrollY), { passive: true });
+addEventListener("pagehide", () => rememberPlace());
 addEventListener("hashchange", () => {
-  clearTimeout(placing);
   leftAt = scrollY;
+  rememberPlace(leftAt);
   keepView(step, shownView);
   const from = shownView;
   shownView = currentView();
@@ -1477,13 +1526,13 @@ addEventListener("hashchange", () => {
   if (!state?.id && resumeFeed) old = [...kept.values()].findLast(({ view }) => view === "feed");
   resumeFeed = false;
   step = state?.id ?? crypto.randomUUID();
-  const y = old?.y ?? state?.y ?? 0; // only known when going back
-  history.replaceState({ from, ...state, id: step, inside: true, y }, "");
+  const y = old?.y ?? places[step]?.y ?? 0; // only known when going back
+  if (!state?.id) history.replaceState({ from, ...state, id: step, inside: true }, "");
 
   // Boards that changed in the meantime are shown anew, at the same place.
   const same = old && old.width === innerWidth && (old.view !== "hauls" || old.revision === revision);
   if (same) return bringBack(old);
-  if (old || state?.q !== undefined) query = $("search").value = old?.query ?? state.q;
+  if (old || places[step]) query = $("search").value = old?.query ?? places[step].q;
   place = y;
   render();
   place = 0;

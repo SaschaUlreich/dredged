@@ -52,8 +52,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: var(--stroke); stroke-linecap: round; }
 
 /* Glass: bends what lies behind it at its rim. Only Chromium can bend, others get a thicker blur. */
-.glass { background: var(--pane); -webkit-backdrop-filter: blur(9px) saturate(1.9); backdrop-filter: blur(9px) saturate(1.9); box-shadow: 0 6px 22px var(--shade), inset 0 9px 12px -11px var(--shine), inset 0 -9px 12px -11px var(--shine); }
-.bends .glass { backdrop-filter: var(--lens, blur(9px)) saturate(1.5); }
+.glass::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: var(--pane); -webkit-backdrop-filter: blur(9px) saturate(1.9); backdrop-filter: blur(9px) saturate(1.9); box-shadow: 0 6px 22px var(--shade), inset 0 9px 12px -11px var(--shine), inset 0 -9px 12px -11px var(--shine); }
+.bends .glass::before { backdrop-filter: var(--lens, blur(9px)) saturate(1.5); }
 
 .veil { position: fixed; z-index: 11; inset: 0 0 auto; height: 76px; pointer-events: none; visibility: hidden; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); -webkit-mask: linear-gradient(#000 35%, transparent); mask: linear-gradient(#000 35%, transparent); }
 .scrolled .veil { visibility: visible; }
@@ -141,6 +141,21 @@ main { padding: 0 var(--edge) calc(110px + env(safe-area-inset-bottom)); }
 
 .page { display: flex; align-items: center; gap: 12px; margin: 0 0 20px; }
 .page h2 { margin: 0; font-size: 24px; line-height: 1.2; letter-spacing: -0.02em; }
+/* Letters behind letters are hard to read, so the glass is thicker here. */
+body:has(.reads) { --pane: color-mix(in srgb, var(--ground) 82%, transparent); }
+.reads { max-width: 900px; margin: 0 auto; }
+.read { border-top: var(--stroke) solid var(--line); }
+.read:first-child { border-top: 0; }
+.read .open { display: grid; grid-template-columns: minmax(0, 1fr) 176px; gap: 28px; align-items: start; padding: 24px 0; color: inherit; text-decoration: none; }
+.read .words { display: grid; gap: 8px; }
+.read .meta { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--soft); }
+.read strong { font-size: clamp(21px, 2.5vw, 32px); font-weight: 650; line-height: 1.14; letter-spacing: -0.025em; text-wrap: balance; overflow-wrap: anywhere; }
+.read .teaser { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 62ch; font-size: 16px; line-height: 1.45; color: var(--soft); }
+.read .frame { aspect-ratio: 4 / 3; }
+.read .open:visited strong { color: var(--soft); }
+.mouse .read .open:hover strong { text-decoration: underline; text-decoration-thickness: var(--stroke); text-underline-offset: 4px; }
+.read .tools { top: 32px; }
+
 .settings { max-width: 560px; }
 .settings ul { margin: 0; padding: 0; list-style: none; border-top: var(--stroke) solid var(--line); }
 .settings li { border-bottom: var(--stroke) solid var(--line); }
@@ -238,11 +253,16 @@ dialog .close { position: absolute; top: 12px; right: 12px; padding: 10px; line-
   .sources li, .log > li { grid-template-columns: 1fr; }
   .dock { gap: 2px; }
   .dock nav { padding-right: 2px; }
-  .dock nav a { min-width: 58px; padding: 5px 2px 4px; }
+  .dock nav a { min-width: 51px; padding: 5px 1px 4px; }
+  .read .open { grid-template-columns: minmax(0, 1fr) 84px; gap: 14px; padding: 18px 0; }
+  .read .teaser { font-size: 14px; }
+  .read .frame { aspect-ratio: 1; margin-top: 24px; }
   /* While typing the field needs the room of the tabs. */
   .dock:has(input:focus) nav { display: none; }
   .sheet { width: 100%; max-width: none; margin: auto 0 0; border-radius: 14px 14px 0 0; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
 }
+
+@media (max-width: 360px) { .dock nav a { min-width: 43px; font-size: 10px; } }
 
 /* Smaller letters in a field would make phones enlarge the page. */
 @media (pointer: coarse) { input, select, .sources input, .sources select { font-size: 16px; } }

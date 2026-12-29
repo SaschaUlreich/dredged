@@ -59,6 +59,23 @@ function bodyImages($, base) {
   return urls;
 }
 
+// How many words there are to read: running text only, no menus, captions or lists of teasers.
+const BLOCKS = "p,li,blockquote,h2,h3,div";
+export function wordsIn($) {
+  const root = ($("article").length === 1 ? $("article") : $("main").length ? $("main").first() : $("body")).clone();
+  root.find("header,footer,nav,aside,form,figure,figcaption,script,style,noscript,template,svg").remove();
+  let words = 0;
+  root.find(BLOCKS).each((_, node) => {
+    const block = $(node);
+    if (block.find(BLOCKS).length || block.closest("a").length) return;
+    const text = block.text().replace(/\s+/g, " ").trim();
+    // Text that is mostly a link leads somewhere else.
+    if (text.length < 60 || block.find("a").text().length > text.length * 0.6) return;
+    words += text.split(" ").length;
+  });
+  return words;
+}
+
 // Loads the image and accepts it only if it is big enough and not a strip.
 async function probe(url, minWidth) {
   const data = await getImage(url);
@@ -140,6 +157,7 @@ export async function enrich(entry, taken = new Set()) {
   let videos = [];
   let small = new Map();
   let visit = null;
+  let words = entry.words ?? 0;
   {
     try {
       const page = await getPage(entry.url);
@@ -156,6 +174,7 @@ export async function enrich(entry, taken = new Set()) {
         videos = findVideos(page.text, page.url);
       }
       small = smallVersions($, page.url);
+      if (entry.countWords) words = Math.max(words, wordsIn($));
       // Galleries of websites link to the real thing in their headline, or with its bare domain as text.
       const saysDomain = (a) => $(a).text().trim().toLowerCase().replace(/^www\.|\/$/g, "") === normalize($(a).attr("href"), page.url)?.hostname.replace(/^www\./, "");
       const outside = $("h1 a[href^='http']").toArray().concat($("a[href^='http']").toArray().filter((a) => /^\W*(visit|launch|view|open|go to)\b.{0,20}$/i.test($(a).text().trim()) || saysDomain(a)));
@@ -199,6 +218,7 @@ export async function enrich(entry, taken = new Set()) {
     ...light(cover),
     parts: [...(await readVideos(videos, entry.videos)), ...images.map(light)],
     visit,
+    ...(entry.countWords && { words }),
     incomplete: Boolean(pageError),
   };
 }

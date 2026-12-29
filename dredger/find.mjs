@@ -62,6 +62,7 @@ export function parseFeed(text, feedUrl) {
       title: plain(str(item.title)),
       text: plain(summary),
       image: image || null,
+      words: full ? plain(full).split(" ").length : 0,
       date: iso(str(item.pubDate) || str(item.published) || str(item.updated) || str(item["dc:date"])),
     }];
   });

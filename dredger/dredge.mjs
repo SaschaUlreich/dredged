@@ -23,7 +23,8 @@ const HEROES_PER_RUN = 60;
 const READ_MINUTES = 25; // for reading old entries again after new rules
 const LOOK_MINUTES = 10; // for measuring colours and shapes, the rest follows in the next run
 const RULES = 12; // raise it when covers, texts or dates are picked differently: items are then read again
-const rulesOf = (source) => (source.hero ? RULES + 0.1 : RULES); // .1: link to the real website
+const isText = (source) => !source.kind && !source.hero; // pages with something to read: their words are counted
+const rulesOf = (source) => (source.hero ? RULES + 0.1 : isText(source) ? RULES + 0.2 : RULES); // .1: link to the real website, .2: words
 const now = Date.now();
 
 const readJson = async (path, fallback) => {
@@ -70,7 +71,7 @@ async function read(entry, source, id) {
   if (!opened.has(page)) opened.set(page, id);
   const onlyCover = source.group === "app-icons" || opened.get(page) !== id;
   const others = [...items.values()].filter((i) => i.id !== id && i.sources.includes(source.id));
-  const { shot, incomplete, ...details } = await enrich({ ...entry, roundup: source.roundup, onlyCover, videos }, new Set(others.map((i) => i.image)));
+  const { shot, incomplete, ...details } = await enrich({ ...entry, roundup: source.roundup, countWords: isText(source), onlyCover, videos }, new Set(others.map((i) => i.image)));
   if (shot) {
     details.image = `shots/${id}.webp`;
     await writeFile(join(OUT, details.image), shot);
