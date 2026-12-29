@@ -20,10 +20,10 @@
       "title": "Fello",
       "text": "Wordmark, brand identity design, mascot and logo for Swedish mobile network Fello by Bold Scandinavia. Reviewed by Emily Gosling for BP&O.",
       "site": "bpando.org",
-      "image": "https://bpando.org/wp-content/uploads/fello-bold-scandinavia-logo-mascot-identity-brand-design-wordmark-typography-bpo-review-logo.jpg",
+      "image": "data/images/fello.webp",
       "original": "https://bpando.org/wp-content/uploads/fello-bold-scandinavia-logo-mascot-identity-brand-design-wordmark-typography-bpo-review-logo.jpg",
-      "width": 1900,
-      "height": 1244,
+      "width": 800,
+      "height": 524,
       "hauls": [
         "logo"
       ],
