@@ -1,6 +1,6 @@
 import { Repo } from "./extension/github.js?v=325d831a";
 import { decode, distance, measures } from "./look.js?v=f1fe0f61";
-import { holdMenu } from "./touch.js?v=bb3cb820";
+import { holdMenu } from "./touch.js?v=35b31564";
 
 const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
 // The feed lives on its own branch, so it can be replaced without filling the history.
@@ -420,6 +420,79 @@ function searchFor(text) {
   location.hash = "#feed";
 }
 
+// A clip without buttons on the picture: it plays by itself, a tap pauses it and shows the bar.
+function player(slide, node) {
+  const video = el("video", { muted: true, loop: true, playsInline: true, autoplay: !still.matches, src: slide.video, poster: slide.image, disablePictureInPicture: true });
+  video.setAttribute("muted", "");
+  const done = el("span");
+  const bar = el("div", { className: "bar", role: "slider", tabIndex: 0 }, el("div", { className: "line" }, done));
+  bar.setAttribute("aria-label", "Position in the clip");
+  const sound = el("button", { type: "button", className: "sound" });
+  const controls = el("div", { className: "controls" }, bar, sound);
+  const paintSound = () => {
+    sound.setAttribute("aria-label", video.muted ? "Sound on" : "Sound off");
+    sound.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6v4H5l3.5 3V3L5 6z" />${video.muted ? '<path d="M11 6.2l3.4 3.6M14.4 6.2L11 9.8" />' : '<path d="M11 5.8a3 3 0 0 1 0 4.4M12.9 4a5.6 5.6 0 0 1 0 8" />'}</svg>`;
+  };
+  paintSound();
+  let hiding = 0;
+  const reveal = () => {
+    node.classList.add("in-use");
+    clearTimeout(hiding);
+    hiding = setTimeout(() => !video.paused && node.classList.remove("in-use"), 1800);
+  };
+  const toggle = () => {
+    if (video.paused) video.play().catch(() => {});
+    else video.pause();
+    reveal();
+  };
+  video.onclick = toggle;
+  video.onpointermove = (event) => event.pointerType === "mouse" && reveal();
+  video.onerror = () => { video.remove(); controls.remove(); };
+  sound.onclick = () => { video.muted = !video.muted; paintSound(); reveal(); };
+  const tick = () => {
+    if (!video.isConnected) return;
+    done.style.scale = `${video.duration ? video.currentTime / video.duration : 0} 1`;
+    requestAnimationFrame(tick);
+  };
+  video.onloadeddata = tick;
+  const seek = (event) => {
+    const { left, width } = bar.getBoundingClientRect();
+    if (video.duration) video.currentTime = Math.min(0.999, Math.max(0, (event.clientX - left) / width)) * video.duration;
+    reveal();
+  };
+  bar.onpointerdown = (event) => { bar.setPointerCapture(event.pointerId); seek(event); };
+  bar.onpointermove = (event) => bar.hasPointerCapture(event.pointerId) && seek(event);
+  bar.onkeydown = (event) => {
+    if (!/^Arrow(Left|Right)$/.test(event.key)) return;
+    event.stopPropagation();
+    video.currentTime = Math.max(0, video.currentTime + (event.key === "ArrowLeft" ? -1 : 1));
+    reveal();
+  };
+  return [video, controls];
+}
+
+// Saving in two parts: a click puts it on the board that is named, the arrow opens all boards.
+const DISK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 2.8h8.4l2 2v8.4H2.8z" /><path d="M5.2 2.8v3.4h5V2.8M4.8 13.2V9h6.4v4.2" /></svg>';
+// The last used board, on a new device the one of the newest find.
+const nextHaul = () => [store.get("dredged:haul"), saved.items[0]?.hauls.at(-1), saved.hauls[0]?.id].find((id) => haulNames.has(id));
+function saver(itemNow) {
+  const name = el("span", { className: "name" });
+  const main = el("button", { type: "button", className: "main", onclick: () => salvage(itemNow(), node) }, name);
+  main.insertAdjacentHTML("afterbegin", DISK);
+  const more = el("button", { type: "button", className: "boards", onclick: () => chooseHaul(itemNow(), node) });
+  more.setAttribute("aria-label", "Choose a board");
+  more.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.5l4 4 4-4" /></svg>';
+  const node = el("div", { className: "saver" }, main, more);
+  const paint = () => {
+    const mine = savedAs(itemNow())?.hauls ?? [];
+    const names = mine.map((id) => haulNames.get(id)).filter(Boolean);
+    name.textContent = names.length ? `${names[0]}${names.length > 1 ? ` +${names.length - 1}` : ""}` : haulNames.get(nextHaul()) ?? "Salvage";
+    main.title = names.length ? `Salvaged in ${names.join(", ")}` : haulNames.has(nextHaul()) ? `Salvage in ${name.textContent}` : "Salvage";
+    node.classList.toggle("on", names.length > 0);
+  };
+  return { node, paint };
+}
+
 function focus(item) {
   const button = (className, textContent, onclick) => el("button", { type: "button", className, textContent, onclick });
   const slides = slidesOf(item);
@@ -435,7 +508,7 @@ function focus(item) {
   }));
   const count = el("span", { className: "badge" });
   const arrow = (step, label, path) => {
-    const node = button(`arrow ${step < 0 ? "previous" : "next"}`, "", () => go(current + step));
+    const node = button(`arrow ${step < 0 ? "previous" : "next"}`, "", () => slideBy(step));
     node.setAttribute("aria-label", label);
     node.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${path}" /></svg>`;
     return node;
@@ -451,20 +524,22 @@ function focus(item) {
   const title = el("h2");
   const text = el("p");
   const tags = el("div", { className: "tags" });
-  const original = el("a", { className: "button primary", target: "_blank", rel: "noopener noreferrer", textContent: "Open original" });
-  const save = button("button", "", () => salvage(now()));
+  const original = el("a", { className: "button", target: "_blank", rel: "noopener noreferrer", textContent: "Open original" });
+  const save = saver(now);
   const back = button("back", "", () => (history.state?.inside ? history.back() : (location.hash = "#feed")));
   back.setAttribute("aria-label", "Back");
   back.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3L2.5 8 7 13M2.5 8h11" /></svg>';
 
   detailPaint = () => {
     meta.replaceChildren(el("span", { textContent: describe(now()) }), stamp(now()) ?? "");
-    save.textContent = savedAs(now()) ? "Salvaged" : "Salvage";
-    save.classList.toggle("on", Boolean(savedAs(now())));
+    save.paint();
   };
+  // The height follows the image, but never while a finger or a movement is on the track:
+  // every change of the layout would stop the swipe half way.
   const fit = () => {
     const ratio = (now().height || 3) / (now().width || 4);
-    slider.style.height = `${Math.round(Math.min((slider.clientWidth || $("view").clientWidth) * ratio, innerHeight * 0.76))}px`;
+    const height = Math.round(Math.min((slider.clientWidth || $("view").clientWidth) * ratio, innerHeight * 0.76));
+    if (Math.abs(height - parseInt(slider.style.height || 0, 10)) > 1) slider.style.height = `${height}px`;
   };
   const show = () => {
     const slide = now();
@@ -479,31 +554,59 @@ function focus(item) {
     // Only the slide in view plays.
     [...track.children].forEach((node, index) => {
       const film = node.querySelector("video");
-      if (index !== current) return void film?.remove();
+      if (index !== current) return void node.querySelectorAll("video,.controls").forEach((part) => part.remove());
       if (!slides[index].video || film) return;
-      const video = el("video", { muted: true, loop: true, playsInline: true, controls: true, autoplay: !sparing(), src: slides[index].video, poster: slides[index].image });
-      video.onerror = () => video.remove();
-      node.append(video);
+      node.append(...player(slides[index], node));
     });
     detailPaint();
     fit();
   };
-  const go = (index) => {
-    const target = Math.min(slides.length - 1, Math.max(0, index));
-    track.scrollTo({ left: target * track.clientWidth, behavior: still.matches ? "auto" : "smooth" });
+  const left = (index) => track.children[index].offsetLeft - track.children[0].offsetLeft; // exact, widths have fractions
+  const nearest = () => {
+    let best = 0;
+    slides.forEach((_, index) => { if (Math.abs(left(index) - track.scrollLeft) < Math.abs(left(best) - track.scrollLeft)) best = index; });
+    return best;
   };
-  track.addEventListener("scroll", () => {
-    const index = Math.round(track.scrollLeft / (track.clientWidth || 1));
-    if (index === current || !slides[index]) return;
+  let aim = current; // where an arrow is heading, so fast clicks add up
+  let touching = false;
+  let resting = 0;
+  const go = (index) => {
+    aim = Math.min(slides.length - 1, Math.max(0, index));
+    track.scrollTo({ left: left(aim), behavior: still.matches ? "auto" : "smooth" });
+    rest();
+  };
+  const settled = () => {
+    if (touching) return;
+    const index = nearest();
+    // Never stop between two images.
+    if (Math.abs(left(index) - track.scrollLeft) > 1) return track.scrollTo({ left: left(index), behavior: "smooth" });
+    aim = index;
+    if (index === current) return fit();
     current = index;
     show();
     // The address follows, so a link leads to this very slide.
     history.replaceState(history.state, "", pathOf(now()));
+  };
+  const rest = () => {
+    clearTimeout(resting);
+    resting = setTimeout(settled, 140);
+  };
+  track.addEventListener("scroll", () => {
+    // While it moves only the number changes.
+    count.textContent = `${nearest() + 1}/${slides.length}`;
+    rest();
   }, { passive: true });
-  slideBy = (step) => go(current + step);
+  track.addEventListener("touchstart", () => (touching = true), { passive: true });
+  for (const end of ["touchend", "touchcancel"]) track.addEventListener(end, (event) => { touching = event.touches.length > 0; rest(); }, { passive: true });
+  // The browser says when a swipe has really ended, even if a touch got lost on the way.
+  track.addEventListener("scrollend", () => { touching = false; clearTimeout(resting); settled(); });
+  slideBy = (step) => go(aim + step);
+  let width = 0;
   settle = () => {
+    if (slider.clientWidth === width) return; // only the address bar moved
+    width = slider.clientWidth;
     fit();
-    track.scrollTo({ left: current * track.clientWidth, behavior: "instant" });
+    track.scrollTo({ left: left(current), behavior: "instant" });
   };
   show();
 
@@ -512,7 +615,7 @@ function focus(item) {
     slides.length > 1 && el("div", { className: "siblings" }, ...thumbs),
     el("div", { className: "focus-body" },
       meta, title, text, tags,
-      el("div", { className: "actions" }, back, original, save, button("button", "Choose haul", () => chooseHaul(now()))),
+      el("div", { className: "actions" }, back, save.node, original),
     ),
   );
 }
@@ -569,22 +672,18 @@ function card(item) {
   }
   if (item.video) clips.observe(Object.assign(frame, { clip: item }));
   const from = el("span");
-  const save = el("button", { type: "button", className: "save", onclick: () => salvage(item) });
-  const choose = el("button", { type: "button", className: "choose", title: "Choose haul", onclick: () => chooseHaul(item) });
-  choose.setAttribute("aria-label", "Choose haul");
-  choose.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.5l4 4 4-4" /></svg>';
+  const save = saver(() => item);
   const node = el("article", { className: "card" },
     el("button", { type: "button", className: "open", onclick: () => open(item) },
       frame,
       el("span", { className: "title", textContent: item.title }),
       el("span", { className: "meta" }, from, stamp(item)),
     ),
-    el("div", { className: "tools" }, choose, save),
+    el("div", { className: "tools" }, save.node),
   );
   const paint = () => {
     from.textContent = describe(item);
-    save.textContent = savedAs(item) ? "Salvaged" : "Salvage";
-    save.classList.toggle("on", Boolean(savedAs(item)));
+    save.paint();
   };
   paint();
   cards.set(node, { item, paint });
@@ -847,6 +946,7 @@ function render() {
     else link.removeAttribute("aria-current");
   }
   chips([]);
+  closeMenu();
   slideBy = () => {};
   head = null;
   detailPaint = null;
@@ -935,7 +1035,7 @@ function keep(item, wanted) {
   // Shown at once, written in the background, one after the other.
   const local = structuredClone(saved);
   const ids = applyHauls(local, item, wanted);
-  if (ids.length) store.set("dredged:haul", ids.at(-1));
+  if (wanted.some((haul) => haul.name)) store.set("dredged:haul", ids.at(-1)); // a new board is used next
   setSaved(local);
   const names = ids.map((id) => haulNames.get(id));
   repaint();
@@ -976,28 +1076,29 @@ function ready(item, then) {
   askToken(then);
 }
 
-const salvage = (item) => ready(item, () => {
-  // The last used haul, on a new device the one of the newest find.
-  const last = [store.get("dredged:haul"), saved.items[0]?.hauls.at(-1), saved.hauls[0]?.id].find((id) => haulNames.has(id));
-  // Already saved, or no haul to put it into yet: let the person choose.
-  if (savedAs(item) || !last) return chooseHaul(item);
-  keep(item, [{ id: last }]);
+const salvage = (item, anchor) => ready(item, () => {
+  const haul = nextHaul();
+  // Already saved, or no board to put it on yet: let the person choose.
+  if (savedAs(item) || !haul) return chooseHaul(item, anchor);
+  keep(item, [{ id: haul }]);
 });
 
-const chooseHaul = (item) => ready(item, () => {
-  const dialog = $("picker");
+// The boards as a menu below the button. A find can be on several boards.
+let closeMenu = () => {};
+const chooseHaul = (item, anchor) => ready(item, () => {
+  const menu = $("picker");
+  closeMenu();
   const show = () => {
     const mine = savedAs(item)?.hauls ?? [];
-    $("picker-title").textContent = mine.length ? "Salvaged in" : "Salvage in";
     $("picker-list").replaceChildren(...saved.hauls.map((haul) => {
       const on = mine.includes(haul.id);
       const row = el("button", { type: "button", textContent: haul.name });
       row.setAttribute("aria-pressed", on);
       row.onclick = () => {
-        const next = on ? mine.filter((id) => id !== haul.id) : [...mine, haul.id];
-        keep(item, next.map((id) => ({ id })));
-        if (mine.length) show(); // several hauls can be switched one after the other
-        else dialog.close();
+        if (!on) store.set("dredged:haul", haul.id);
+        keep(item, (on ? mine.filter((id) => id !== haul.id) : [...mine, haul.id]).map((id) => ({ id })));
+        if (mine.length) show(); // several boards can be switched one after the other
+        else closeMenu();
       };
       return el("li", {}, row);
     }));
@@ -1009,14 +1110,44 @@ const chooseHaul = (item) => ready(item, () => {
     const name = $("picker-new").value.trim();
     if (!name) return;
     keep(item, [...(savedAs(item)?.hauls ?? []).map((id) => ({ id })), { name }]);
-    dialog.close();
+    closeMenu();
   };
   $("picker-remove").onclick = () => {
     keep(item, []);
-    dialog.close();
+    closeMenu();
   };
   show();
-  dialog.showModal();
+  menu.hidden = false;
+
+  // Below the button, or above it when there is no room; always inside the window.
+  const middle = document.documentElement.clientWidth / 2;
+  const spot = anchor?.isConnected ? anchor.getBoundingClientRect() : { left: middle - 140, right: middle + 140, top: innerHeight - 10, bottom: innerHeight - 10 };
+  const { offsetWidth: width, offsetHeight: height } = menu;
+  const below = spot.bottom + 6 + height <= innerHeight || spot.top - 6 - height < 0;
+  menu.style.left = `${scrollX + Math.max(8, Math.min(spot.right - width, document.documentElement.clientWidth - width - 8))}px`;
+  menu.style.top = `${scrollY + Math.max(8, Math.min(below ? spot.bottom + 6 : spot.top - 6 - height, innerHeight - height - 8))}px`;
+  if (anchor?.closest(".focus")) menu.style.left = `${scrollX + Math.max(8, Math.min(spot.left, document.documentElement.clientWidth - width - 8))}px`;
+
+  const card = anchor?.closest(".card");
+  card?.classList.add("choosing");
+  // The first tap beside the menu only closes it.
+  const swallow = (event) => { event.preventDefault(); event.stopPropagation(); };
+  const outside = (event) => {
+    if (menu.contains(event.target) || anchor?.contains(event.target)) return;
+    addEventListener("click", swallow, { capture: true, once: true });
+    setTimeout(() => removeEventListener("click", swallow, { capture: true }), 400);
+    closeMenu();
+  };
+  const escape = (event) => event.key === "Escape" && closeMenu();
+  setTimeout(() => addEventListener("pointerdown", outside));
+  addEventListener("keydown", escape);
+  closeMenu = () => {
+    menu.hidden = true;
+    card?.classList.remove("choosing");
+    removeEventListener("pointerdown", outside);
+    removeEventListener("keydown", escape);
+    closeMenu = () => {};
+  };
 });
 
 function askToken(then) {
@@ -1044,7 +1175,7 @@ function askToken(then) {
   dialog.showModal();
 }
 
-for (const id of ["picker", "connect"]) {
+for (const id of ["connect"]) {
   $(id).querySelector(".close").onclick = () => $(id).close();
   $(id).addEventListener("click", (event) => event.target === $(id) && $(id).close());
 }
@@ -1054,7 +1185,7 @@ addEventListener("pointermove", (event) => document.documentElement.classList.to
 
 holdMenu($("view"), {
   find: (node) => cards.get(node)?.item,
-  run: (action, item) => (action === "save" ? salvage(item) : chooseHaul(item)),
+  run: (action, item, card) => (action === "save" ? salvage(item, card) : chooseHaul(item, card)),
 });
 
 let typing;

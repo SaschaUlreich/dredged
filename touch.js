@@ -6,8 +6,8 @@ const REACH = 30;
 
 const icon = (path) => `<svg viewBox="0 0 16 16" aria-hidden="true">${path}</svg>`;
 const ACTIONS = [
-  { name: "save", label: "Salvage", dx: 66, dy: -70, icon: icon('<path d="M4.5 2.5h7v11L8 10.8l-3.5 2.7z"/>') },
-  { name: "choose", label: "Choose haul", dx: -14, dy: -112, icon: icon('<path d="M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z"/>') },
+  { name: "save", label: "Salvage", dx: 66, dy: -70, icon: icon('<path d="M2.8 2.8h8.4l2 2v8.4H2.8z"/><path d="M5.2 2.8v3.4h5V2.8M4.8 13.2V9h6.4v4.2"/>') },
+  { name: "choose", label: "Choose a board", dx: -14, dy: -112, icon: icon('<path d="M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z"/>') },
 ];
 
 export function holdMenu(area, { find, run }) {
@@ -28,9 +28,9 @@ export function holdMenu(area, { find, run }) {
   }
 
   function choose(name) {
-    const { item } = menu;
+    const { item, card } = menu;
     close();
-    run(name, item);
+    run(name, item, card);
   }
 
   function open(card, item, x, y) {
