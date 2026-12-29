@@ -7,6 +7,10 @@
     {
       "id": "logo",
       "name": "Logo"
+    },
+    {
+      "id": "tek",
+      "name": "TEK"
     }
   ],
   "items": [
@@ -21,7 +25,8 @@
       "width": 3072,
       "height": 2306,
       "hauls": [
-        "logo"
+        "logo",
+        "tek"
       ],
       "date": "2023-03-21T08:19:37.000Z",
       "dateKind": "published",
