@@ -148,8 +148,9 @@ export async function enrich(entry, taken = new Set()) {
       done.text ||= $('meta[property="og:description"]').attr("content") || $('meta[name="description"]').attr("content") || "";
       if (!done.date) Object.assign(done, await pageDate($, page));
       if (!entry.listed) parts = findParts(page.text, page.url);
-      // Galleries of websites link to the real thing in their headline.
-      const outside = $("h1 a[href^='http']").toArray().concat($("a[href^='http']").toArray().filter((a) => /^\W*(visit|launch|view|open|go to)\b.{0,20}$/i.test($(a).text().trim())));
+      // Galleries of websites link to the real thing in their headline, or with its bare domain as text.
+      const saysDomain = (a) => $(a).text().trim().toLowerCase().replace(/^www\.|\/$/g, "") === normalize($(a).attr("href"), page.url)?.hostname.replace(/^www\./, "");
+      const outside = $("h1 a[href^='http']").toArray().concat($("a[href^='http']").toArray().filter((a) => /^\W*(visit|launch|view|open|go to)\b.{0,20}$/i.test($(a).text().trim()) || saysDomain(a)));
       const link = outside.map((a) => normalize($(a).attr("href"), page.url)).find((u) => u && u.hostname !== new URL(page.url).hostname);
       visit = link?.href ?? null;
       if (!cover) {

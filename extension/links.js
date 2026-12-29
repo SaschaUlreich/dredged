@@ -21,6 +21,9 @@
     return url;
   }
 
+  // Overviews such as /type/music/ are not entries.
+  const isOverview = (href) => new URL(href).pathname.split("/").filter(Boolean).slice(0, -1).some((s) => SKIP_SEGMENT.test(s));
+
   // links: [{ href, text }] in page order
   function groupLinks(links, baseUrl) {
     const base = new URL(baseUrl);
@@ -59,5 +62,5 @@
       .sort((a, b) => b.score - a.score);
   }
 
-  globalThis.DredgedLinks = { groupLinks, normalize };
+  globalThis.DredgedLinks = { groupLinks, isOverview, normalize };
 })();

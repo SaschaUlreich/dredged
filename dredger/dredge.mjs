@@ -18,6 +18,7 @@ const HERO_RULES = 2; // raise it to photograph all hero sections again
 const HERO_MINUTES = 8; // the rest follows in the next run
 const HEROES_PER_RUN = 60;
 const RULES = 9; // raise it when covers, texts or dates are picked differently: items are then read again
+const rulesOf = (source) => (source.hero ? RULES + 0.1 : RULES); // .1: link to the real website
 const now = Date.now();
 
 const readJson = async (path, fallback) => {
@@ -48,7 +49,7 @@ const items = new Map();
 for (const item of previous.items) {
   item.sources = item.sources.filter((id) => known.has(id));
   item.pin = null;
-  if (item.sources.length) items.set(item.id, item);
+  if (item.sources.length && !globalThis.DredgedLinks.isOverview(item.url)) items.set(item.id, item);
 }
 for (const id of Object.keys(state.seen)) if (!known.has(id)) delete state.seen[id];
 
@@ -61,7 +62,7 @@ async function read(entry, source, id) {
   }
   if (source.kind) details.kinds = [source.kind];
   // Without its page the single images are missing, so it is read again next time.
-  return { ...details, rules: incomplete ? RULES - 0.5 : RULES };
+  return { ...details, rules: incomplete ? RULES - 0.5 : rulesOf(source) };
 }
 
 async function add(entry, source, time) {
@@ -93,7 +94,7 @@ async function run(source) {
     if (!unique.length) throw new Error("no entries found");
 
     const listed = new Map(unique.map((e) => [idOf(e.url), e]));
-    for (const item of [...items.values()].filter((i) => i.sources[0] === source.id && i.rules !== RULES)) {
+    for (const item of [...items.values()].filter((i) => i.sources[0] === source.id && i.rules !== rulesOf(source))) {
       // The old version stays until the new one has been read.
       const entry = listed.get(item.id) ?? { url: item.url, title: item.title };
       await read(entry, source, item.id).then((details) => Object.assign(item, details), () => {});
