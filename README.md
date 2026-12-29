@@ -4,9 +4,9 @@ Good things from the bottom of the internet. A personal, image-first feed withou
 
 | Part | Where | What it does |
 |---|---|---|
-| Feed page | `index.html`, `app.js`, `style.css` | Shows feed, hauls and sources, hosted on GitHub Pages |
+| Feed page | `index.html`, `app.js`, `headline.js`, `style.css` | Shows feed, haul and settings, hosted on GitHub Pages |
 | Dredger | `dredger/`, `.github/workflows/dredge.yml` | Visits all sources every three hours and writes the `feed` branch |
-| Plugin | `extension/` | Saves single finds into hauls and adds sites as sources |
+| Plugin | `extension/` | Saves single finds into the haul and adds sites as sources |
 | Data | `data/` | `sources.json`, `hauls.json` and the saved images (max. 50 KB each) |
 
 ## Rules of the feed
@@ -18,9 +18,9 @@ Good things from the bottom of the internet. A personal, image-first feed withou
 - Every item has an image: from the feed, from the page, or a screenshot.
 - `robots.txt` is respected.
 
-The time under an item is the date of the page: published, otherwise last updated (metadata, sitemap, server). If the page gives no date away, it stays empty.
+The time in an opened item is the date of the page: published, otherwise last updated (metadata, sitemap, server). If the page gives no date away, it stays empty.
 
-The log tab lists the last 80 runs: when, why, what was found and what failed.
+Sources, log and dark mode are found under Settings. The log lists the last 80 runs: when, why, what was found and what failed.
 
 ## Single images
 
@@ -34,7 +34,7 @@ Every source has a category (`data/categories.json`): case study, website, artic
 
 The page can be put on the home screen of a phone and then runs like an app.
 
-Weight, number of items, package and pause of every source can be changed under Sources on the page, on a connected device.
+Weight, number of items, package and pause of every source can be changed under Settings, Sources on the page, on a connected device.
 
 ## A source in `data/sources.json`
 
@@ -46,11 +46,16 @@ Weight, number of items, package and pause of every source can be changed under 
 | `keep` | How many of the newest entries stay in the feed, overrides the general number |
 | `kind` | For lists that only show one kind, e.g. `business-card`: the image in the list becomes the item |
 | `hero` | Photograph the first screen of the linked websites |
+| `maker` | For studios that show their own work: the name behind the dot in the captions |
 | `pin` | How many of the newest entries always stay on top |
 
 ## Save from the feed
 
-Each device needs the token once, the page asks for it on the first save. With a mouse, the buttons appear when hovering an image. On touch screens, hold an image and swipe: up and to the right saves into the last used haul, straight up lets you choose. `salvage.yml` then copies the image into `data/images`.
+Each device needs the token once, the page asks for it on the first save. With a mouse, the buttons appear when hovering an image. On touch screens, hold an image to save it, hold it again to take it back. `salvage.yml` then copies the image into `data/images`.
+
+## Captions
+
+`headline.js` turns titles and teasers into short captions such as "Graze Brand · Studio Nari" with plain rules. When the text does not say who made it, nobody is named; when no name is found, the title stays.
 
 ## Install the plugin
 

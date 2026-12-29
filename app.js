@@ -1,6 +1,7 @@
 import { Repo } from "./extension/github.js?v=325d831a";
 import { decode, distance, measures } from "./look.js?v=f1fe0f61";
-import { holdMenu } from "./touch.js?v=aa5b0666";
+import { headline, line } from "./headline.js?v=b44efd96";
+import { hold } from "./touch.js?v=15d2f82b";
 
 const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
 // The feed lives on its own branch, so it can be replaced without filling the history.
@@ -32,11 +33,11 @@ const store = {
 const connect = (token) => new Repo({ token, repo: "SaschaUlreich/dredged", branch: "main", api: (LOCAL && store.get("dredged:api")) || "https://api.github.com" });
 let repo = store.get("dredged:token") ? connect(store.get("dredged:token")) : null;
 const readSources = () => (repo ? repo.read("data/sources.json").catch(() => get(`${MAIN}data/sources.json`)) : get(`${MAIN}data/sources.json`));
-const readHauls = () => (repo ? repo.read("data/hauls.json").catch(() => get(`${MAIN}data/hauls.json`)) : get(`${MAIN}data/hauls.json`));
+const readSaved = () => (repo ? repo.read("data/hauls.json").catch(() => get(`${MAIN}data/hauls.json`)) : get(`${MAIN}data/hauls.json`));
 
-const [feed, firstHauls, config, { kinds }, { looks }, { categories }] = await Promise.all([
+const [feed, firstSaved, config, { kinds }, { looks }, { categories }] = await Promise.all([
   get(`${FEED}feed.json`).catch(() => ({ items: [], sources: {}, missing: true })),
-  readHauls().catch(() => ({ hauls: [], items: [] })),
+  readSaved().catch(() => ({ items: [] })),
   readSources().catch(() => ({ packages: [] })),
   get(`${MAIN}data/kinds.json`).catch(() => ({ kinds: [] })),
   get(`${MAIN}data/looks.json`).catch(() => ({ looks: [] })),
@@ -52,25 +53,25 @@ const moving = (item) => Boolean(item.video || item.motion);
 const withMotion = (item) => (moving(item) && !item.kinds?.includes("motion") ? [...(item.kinds ?? []), "motion"] : item.kinds ?? []);
 // The feed shows the smallest version that is sharp enough, the opened image the full one.
 const lightOf = (item) => (item.small ? item.small : item.preview ? address(item.preview) : null);
-let haulFilter = "";
 
 const key = (url) => url.replace(/^https?:\/\/(www\.)?/, "").replace(/[/#]+$/, "");
-let saved = { hauls: [], items: [] };
+let saved = { items: [] };
 const savedByUrl = new Map();
-const haulNames = new Map();
 const savedAs = (item) => savedByUrl.get(key(item.url));
 
+// Older finds were saved with their kind in front: "Icons: …".
+const PREFIX = new RegExp(`^(${kinds.map((kind) => kind.name).join("|") || "-"}): `);
 function setSaved(data) {
   saved = {
-    hauls: data.hauls,
-    items: data.items.map((item) => ({ ...item, image: /^https?:/.test(item.image) ? item.image : `${MAIN}${item.image}` })),
+    items: data.items.map((item) => {
+      const title = item.title.replace(PREFIX, "");
+      return { ...item, title, image: /^https?:/.test(item.image) ? item.image : `${MAIN}${item.image}`, head: headline({ ...item, title }, item.maker) };
+    }),
   };
   savedByUrl.clear();
   for (const item of saved.items) savedByUrl.set(key(item.url), item);
-  haulNames.clear();
-  for (const haul of saved.hauls) haulNames.set(haul.id, haul.name);
 }
-setSaved(firstHauls);
+setSaved(firstSaved);
 
 // What was found since the last visit comes first. Nothing counts as new on the first visit.
 const lastSeen = store.get("dredged:seen");
@@ -134,6 +135,7 @@ const drawn = feed.items
     isNew: Boolean(lastSeen) && !item.older && item.foundAt > lastSeen,
     draw: draw(item),
   }))
+  .map((item) => ({ ...item, head: headline(item, item.from.maker) }))
   .sort((a, b) => Math.min(timesSeen(a.url), 4) - Math.min(timesSeen(b.url), 4) || b.draw - a.draw);
 const pinned = drawn.filter((item) => item.pin);
 const feedItems = [
@@ -145,6 +147,11 @@ const feedItems = [
 // Single images out of the projects: a business card, a poster, a hero section.
 const fileOf = (part) => (part.video ?? part.image).split("?")[0].split("/").pop().replace(/[^\w.-]/g, "").slice(-60);
 const kindNames = (ids) => (ids ?? []).map((id) => kindById.get(id)?.name).filter(Boolean).join(", ");
+// Collections write "Icon set by Vlad Lypo" below their images.
+const credited = (label) => {
+  const [, name, maker] = label.match(/^(.{3,}?) by (.{2,40})$/i) ?? [null, label, null];
+  return { name, what: null, maker };
+};
 const parts = drawn
   .flatMap((item) => [...(item.parts ?? []), ...(item.hero?.image ? [item.hero] : [])].map((part, index) => ({
     ...part,
@@ -153,7 +160,8 @@ const parts = drawn
     category: item.category,
     url: `${item.url.split("#")[0]}#${fileOf(part)}`,
     project: item.title,
-    title: item.from.roundup && part.label ? part.label : !part.kinds.length || part.kinds[0] === "hero" ? item.title : `${kindNames([part.kinds[0]])}: ${item.title}`,
+    title: item.from.roundup && part.label ? part.label : item.title,
+    head: item.from.roundup && part.label ? credited(part.label) : headline({ ...item, kinds: withMotion(part) }, item.from.maker),
     text: item.from.roundup ? item.title : part.label || item.text,
     image: address(part.image),
     from: item.from,
@@ -239,7 +247,7 @@ function textsOf(item) {
       title: flat(item.title),
       label: flat(item.label),
       kind: flat((item.kinds ?? []).flatMap((id) => [kindById.get(id)?.name, ...(kindById.get(id)?.words ?? [])]).join(" ")),
-      all: flat([item.title, item.text, item.url.split("#")[0], ...names].join(" ")),
+      all: flat([item.title, item.text, item.head?.maker, item.url.split("#")[0], ...names].join(" ")),
     });
   }
   return texts.get(item);
@@ -272,8 +280,7 @@ function fits(item, { word, kinds: ids, look, category }) {
   if (!known && has(text.kind)) return { own: 3, score: 3 };
   if (has(text.label)) return { own: 2, score: 2 };
   if (has(text.title)) return { own: 0, score: 1.5 };
-  const hauls = flat((item.hauls ?? []).map((id) => haulNames.get(id)).join(" "));
-  return { own: 0, score: has(text.all) || has(hauls) ? 0.5 : 0 };
+  return { own: 0, score: has(text.all) ? 0.5 : 0 };
 }
 
 // Every word has to fit. The order of the feed decides between equally good hits.
@@ -396,7 +403,7 @@ function stamp(item) {
 }
 
 const describe = (item) =>
-  [item.isNew && "New", item.kinds?.length && !item.part && kindNames(item.kinds), item.from ? item.from.name : item.site, item.from && savedAs(item) ? "salvaged" : item.from && sinks(item)].filter(Boolean).join(" · ");
+  [item.isNew && "New", item.kinds?.length && kindNames(item.kinds), item.from ? item.from.name : item.site, item.from && savedAs(item) ? "saved" : item.from && sinks(item)].filter(Boolean).join(" · ");
 
 let detailPaint = null;
 const pathOf = (item) => `#item/${encodeURIComponent(key(item.url))}`;
@@ -475,28 +482,21 @@ function player(slide, node) {
   return [video, controls];
 }
 
-// Saving in two parts: a click puts it on the board that is named, the arrow opens all boards.
+// One button: a click saves, another one takes it back.
 const DISK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 2.8h8.4l2 2v8.4H2.8z" /><path d="M5.2 2.8v3.4h5V2.8M4.8 13.2V9h6.4v4.2" /></svg>';
-// The last used board, on a new device the one of the newest find.
-const nextHaul = () => [store.get("dredged:haul"), saved.items[0]?.hauls.at(-1), saved.hauls[0]?.id].find((id) => haulNames.has(id));
 function saver(itemNow) {
-  const name = el("span", { className: "name" });
-  const main = el("button", { type: "button", className: "main", onclick: () => salvage(itemNow(), node) }, name);
-  main.insertAdjacentHTML("afterbegin", DISK);
-  const more = el("button", { type: "button", className: "boards", onclick: () => chooseHaul(itemNow(), node) });
-  more.setAttribute("aria-label", "Choose a board");
-  more.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.5l4 4 4-4" /></svg>';
-  const node = el("div", { className: "saver" }, main, more);
+  const name = el("span");
+  const node = el("button", { type: "button", className: "saver", onclick: () => salvage(itemNow()) }, name);
+  node.insertAdjacentHTML("afterbegin", DISK);
   const paint = () => {
-    const mine = savedAs(itemNow())?.hauls ?? [];
-    const names = mine.map((id) => haulNames.get(id)).filter(Boolean);
-    name.textContent = names.length ? `${names[0]}${names.length > 1 ? ` +${names.length - 1}` : ""}` : haulNames.get(nextHaul()) ?? "Salvage";
-    main.title = names.length ? `Salvaged in ${names.join(", ")}` : haulNames.has(nextHaul()) ? `Salvage in ${name.textContent}` : "Salvage";
-    node.classList.toggle("on", names.length > 0);
+    const on = Boolean(savedAs(itemNow()));
+    name.textContent = on ? "Saved" : "Save";
+    node.setAttribute("aria-pressed", on);
   };
   return { node, paint };
 }
 
+const BACK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3L2.5 8 7 13M2.5 8h11" /></svg>';
 function focus(item) {
   const button = (className, textContent, onclick) => el("button", { type: "button", className, textContent, onclick });
   const slides = slidesOf(item);
@@ -528,7 +528,7 @@ function focus(item) {
         continue; // not there or broken, the light one stays
       }
       waiting.set(index, full);
-      if (!moving) swap();
+      if (!moving && !drag) swap();
       return;
     }
   };
@@ -554,7 +554,7 @@ function focus(item) {
   const save = saver(now);
   const back = button("back", "", () => (history.state?.inside ? history.back() : (location.hash = "#feed")));
   back.setAttribute("aria-label", "Back");
-  back.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3L2.5 8 7 13M2.5 8h11" /></svg>';
+  back.innerHTML = BACK;
 
   detailPaint = () => {
     meta.replaceChildren(el("span", { textContent: describe(now()) }), stamp(now()) ?? "");
@@ -606,6 +606,7 @@ function focus(item) {
     moving = true;
   };
   const settled = () => {
+    if (drag) return; // a finger is down: changing what lies under it would end its swipe
     moving = false;
     hush(false);
     swap();
@@ -615,6 +616,7 @@ function focus(item) {
     // The address follows, so a link leads to this very slide.
     history.replaceState({ ...history.state }, "", pathOf(now()));
   };
+  let drag = null;
   const go = (index, ms = 340) => {
     aim = Math.min(slides.length - 1, Math.max(0, index));
     start();
@@ -626,62 +628,78 @@ function focus(item) {
   slideBy = (by) => go(aim + by);
 
   // Finger or mouse: the image follows, on letting go it moves on by exactly one or returns.
-  let drag = null;
+  // Whether a finger scrolls the page instead is up to the browser, it then cancels the pointer.
   let dragged = false;
   track.addEventListener("pointerdown", (event) => {
-    if (slides.length < 2 || !event.isPrimary || event.button || event.target.closest(".controls")) return;
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, on: false, trail: [] };
+    if (slides.length < 2 || event.button || event.target.closest(".controls")) return;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, on: false, way: 0, trail: [[event.timeStamp, event.clientX]] };
   });
   track.addEventListener("pointermove", (event) => {
     if (drag?.id !== event.pointerId) return;
-    const dx = event.clientX - drag.x;
+    if (event.pointerType === "mouse" && !event.buttons) return release(event); // let go outside the window
+    const way = event.clientX - drag.x;
     if (!drag.on) {
-      const dy = Math.abs(event.clientY - drag.y);
-      if (dy > 8 && dy > Math.abs(dx)) return void (drag = null); // scrolling the page
-      if (Math.abs(dx) < 6) return;
+      if (Math.abs(way) < 5 || Math.abs(way) < Math.abs(event.clientY - drag.y) * 0.6) return;
       // Caught in flight: it goes on from where it is right now.
       const width = track.clientWidth;
       clearTimeout(timer);
-      drag = { ...drag, on: true, width, x: event.clientX, from: new DOMMatrixReadOnly(getComputedStyle(track).transform).m41 + aim * width };
+      Object.assign(drag, { on: true, width, skip: way, from: new DOMMatrixReadOnly(getComputedStyle(track).transform).m41 + aim * width });
       track.setPointerCapture(event.pointerId);
       start();
     }
-    const way = event.clientX - drag.x;
-    const edge = (aim === 0 && way + drag.from > 0) || (aim === slides.length - 1 && way + drag.from < 0);
+    const shift = drag.from + way - drag.skip;
+    const edge = (aim === 0 && shift > 0) || (aim === slides.length - 1 && shift < 0);
     drag.way = way;
-    drag.trail = [...drag.trail.filter(([time]) => event.timeStamp - time < 90), [event.timeStamp, event.clientX]];
-    put(aim, drag.from + (edge ? way * 0.3 : way));
+    drag.trail = [...drag.trail.filter(([time]) => event.timeStamp - time < 100), [event.timeStamp, event.clientX]];
+    put(aim, edge ? shift * 0.3 : shift);
   });
   const release = (event) => {
     if (drag?.id !== event.pointerId) return;
-    const { on, way, width, trail } = drag;
+    const { x, on, trail } = drag;
+    let { way, width } = drag;
     drag = null;
-    if (!on) return;
+    // A flick can be so short that the browser reports no way at all before the end.
+    if (event.type === "pointerup") {
+      way = event.clientX - x;
+      trail.push([event.timeStamp, event.clientX]);
+    }
+    if (!on && Math.abs(way) < 12) {
+      if (aim !== current || waiting.size) { clearTimeout(timer); timer = setTimeout(settled, 60); }
+      return;
+    }
+    width ??= track.clientWidth;
     dragged = true;
     setTimeout(() => (dragged = false));
-    const [[t0, x0], [t1, x1]] = [trail[0], trail.at(-1)];
-    const speed = event.timeStamp - t1 < 90 && t1 > t0 ? (x1 - x0) / (t1 - t0) : 0;
-    const flick = Math.abs(speed) > 0.2 && Math.sign(speed) === Math.sign(way);
-    const by = event.type === "pointerup" && (flick || (Math.abs(way) > width * 0.25 && Math.sign(speed || way) === Math.sign(way))) ? -Math.sign(way) : 0;
+    const recent = trail.filter(([time]) => event.timeStamp - time < 120);
+    const [[t0, x0], [t1, x1]] = [recent[0] ?? trail.at(-1), trail.at(-1)];
+    const speed = t1 > t0 ? (x1 - x0) / (t1 - t0) : 0;
+    const back = speed && Math.sign(speed) !== Math.sign(way) && Math.abs(speed) > 0.15;
+    const flick = !back && Math.abs(speed) > 0.12 && Math.abs(way) > 10;
+    const by = flick || (!back && Math.abs(way) > Math.min(70, width * 0.15)) ? -Math.sign(way) : 0;
     go(aim + by, flick ? Math.max(200, Math.min(340, (width - Math.abs(way)) / Math.abs(speed))) : 300);
   };
   track.addEventListener("pointerup", release);
   track.addEventListener("pointercancel", release);
   track.addEventListener("click", (event) => { if (dragged) { event.preventDefault(); event.stopPropagation(); } }, { capture: true });
 
-  // Trackpad: one swipe is one image, however long it rolls on.
-  const wheel = { at: 0, size: 0, sum: 0, fired: 0, done: false };
+  // Trackpad: one swipe is one image, however long it rolls on. Rolling only gets weaker, so
+  // when it picks up again or turns around, that is the next swipe.
+  const wheel = { at: 0, low: Infinity, rising: 0, last: 0, sum: 0, fired: 0, done: false };
   slider.addEventListener("wheel", (event) => {
     const size = Math.abs(event.deltaX);
     if (slides.length < 2 || size <= Math.abs(event.deltaY)) return;
     event.preventDefault();
     const time = event.timeStamp;
-    if (time - wheel.at > 160 || (size > wheel.size * 1.6 + 8 && time - wheel.fired > 300)) Object.assign(wheel, { sum: 0, done: false });
-    Object.assign(wheel, { at: time, size });
+    const way = Math.sign(event.deltaX);
+    wheel.rising = size > wheel.last && size > wheel.low * 1.3 + 3 ? wheel.rising + 1 : size < wheel.last ? 0 : wheel.rising;
+    const again = wheel.done && time - wheel.fired > 180 && (wheel.rising >= 2 || way !== wheel.way);
+    if (time - wheel.at > 120 || again) Object.assign(wheel, { sum: 0, done: false, rising: 0, low: Infinity });
+    if (wheel.done && time - wheel.fired > 120) wheel.low = Math.min(wheel.low, size);
+    Object.assign(wheel, { at: time, last: size });
     if (wheel.done) return;
     wheel.sum += event.deltaX;
-    if (Math.abs(wheel.sum) < 30) return;
-    Object.assign(wheel, { done: true, fired: time });
+    if (Math.abs(wheel.sum) < 16) return;
+    Object.assign(wheel, { done: true, fired: time, way });
     go(aim + Math.sign(wheel.sum));
   }, { passive: false });
 
@@ -759,7 +777,7 @@ function card(item) {
   const node = el("article", { className: "card" },
     el("button", { type: "button", className: "open", onclick: () => open(item) },
       frame,
-      el("span", { className: "title", textContent: item.title, title: item.title }),
+      el("span", { className: "title", textContent: line(item.head), title: item.title }),
     ),
     el("div", { className: "tools" }, save.node),
   );
@@ -784,46 +802,109 @@ let head = null; // the opened image, if there is one
 let columns = 0;
 const wanted = () => Math.max(2, Math.min(5, Math.floor(document.documentElement.clientWidth / 300)));
 
-const holdable = holdMenu({
-  find: (node) => cards.get(node)?.item,
-  run: (action, item, card) => (action === "save" ? salvage(item, card) : chooseHaul(item, card)),
-});
+const holdable = hold({ find: (node) => cards.get(node)?.item, run: (item) => salvage(item) });
 
 let filler = new IntersectionObserver(() => {});
 let addMore = () => {};
+const IOS = "standalone" in navigator && navigator.maxTouchPoints > 0;
 // Started from the home screen, without a browser around it.
 const asApp = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
-// The wordmark: as wide as the page at the start of the feed, on scrolling it shrinks at the
-// same pace as the content moves up, until it sits in its little box.
-const SMALL = 21;
-let big = 0; // its largest size, measured when the width changes
-let bigFor = 0;
+document.documentElement.classList.toggle("app", Boolean(asApp));
+document.documentElement.classList.toggle("ios", IOS);
+// The wordmark stands on the lower edge of the hero, as wide as the page. Scrolling carries it
+// up; once it touches the top, the images press it together until only "D." is left in its box.
+// Measured in the font, as parts of its size:
+const RISE = 0.72; // from the baseline to the top of the d
+const DROP = 0.232; // from the baseline to the bottom of the g
+const LINE = 0.95; // from the top of the text box to the baseline
+const INSET = 0.051; // empty space left of the D
+const INK = 3.641; // width of the whole word
+const REST = 3.049; // width of "redged"
+const SMALL = 22;
+const BOX = 38;
+const AIR = 14; // between the word and the images
+let big = 0; // its largest size, measured when the window changes
+let hero = 0;
+let measured = "";
 let pulled = () => 0;
+const coarse = matchMedia("(pointer: coarse)");
 function wordmark() {
-  const word = $("brand").lastElementChild;
-  const start = document.body.classList.contains("start");
+  const [word, rest, dot] = [".word", ".rest", ".dot"].map((name) => $("brand").querySelector(name));
   const page = document.documentElement.clientWidth;
-  if (bigFor !== page) {
-    bigFor = page;
-    const room = page - 2 * $("brand").offsetLeft;
-    word.style.fontSize = "100px";
-    big = Math.min((room / word.offsetWidth) * 100, innerHeight * 0.44);
+  // On phones the height changes with every address bar and keyboard, only the width counts.
+  const now = coarse.matches ? `${page}` : `${page} ${innerHeight}`;
+  const { offsetTop: top, offsetLeft: left } = $("brand");
+  if (measured !== now) {
+    measured = now;
+    hero = Math.round(innerHeight * 0.66);
+    big = Math.min((page - 2 * left) / INK, (hero - AIR - top) / (RISE + DROP));
     word.style.fontSize = `${big}px`;
-    document.documentElement.style.setProperty("--hero", `${Math.round(big * 1.07)}px`);
-    $("brand").style.setProperty("--box", `${Math.round((word.offsetWidth / big) * SMALL)}px`);
+    document.documentElement.style.setProperty("--hero", `${hero}px`);
   }
-  const way = big * 1.07 - 40; // until the box is reached
-  const t = start ? Math.min(1, Math.max(0, scrollY) / way) : 1;
-  const size = (big + (SMALL - big) * t) / big;
-  const stretch = 1 + (pulled() / (big * 1.07)) * (1 - t); // pulling draws the word out, the page follows its lower edge
-  word.style.transform = `translate(${10 * t - big * 0.055 * (1 - t)}px, ${6 * t - big * 0.12 * (1 - t)}px) scale(${size}, ${size * stretch})`;
-  $("brand").style.translate = t === 1 && pulled() ? `0 ${pulled() * 0.5}px` : "";
-  if (asApp) $("view").style.translate = pulled() ? `0 ${pulled()}px` : "";
-  $("brand").classList.toggle("boxed", t > 0.97);
+  const start = document.body.classList.contains("start");
+  const floor = start ? hero - AIR - Math.max(0, scrollY) - top : 0; // where the images begin
+  const size = start ? Math.min(big, Math.max(SMALL, floor / (RISE + DROP))) : SMALL;
+  const p = (big - size) / (big - SMALL);
+  const mix = (a, b) => a + (b - a) * p;
+  const pull = pulled();
+  const stretch = 1 + (pull / (big * (RISE + DROP))) * (1 - p); // pulling draws the word out
+  // In the box the letter sits in the middle, a little lower than the squeeze would leave it.
+  const base = Math.max(floor, (RISE + DROP) * size) + pull - DROP * size * stretch + p * ((BOX + 0.7 * SMALL) / 2 - RISE * SMALL);
+  const x = mix(-INSET * size, (BOX - 0.782 * SMALL) / 2 - INSET * SMALL);
+  word.style.transform = `translate(${x}px, ${base - LINE * size * stretch}px) scale(${size / big}, ${(size / big) * stretch})`;
+  // The dot eats the letters from the right.
+  const t = Math.min(1, Math.max(0, (p - 0.2) / 0.75));
+  const eaten = t * t * (3 - 2 * t);
+  rest.style.clipPath = `inset(-20% ${eaten * 100}% -30% -5%)`;
+  dot.style.transform = `translateX(${(1 - eaten) * REST}em) scale(${Math.min(1, eaten * 14)})`;
+  $("brand").style.translate = p === 1 && pull ? `0 ${pull * -0.5}px` : "";
+  if (asApp) $("view").style.translate = pull ? `0 ${pull}px` : "";
+  $("brand").classList.toggle("boxed", p > 0.985);
+  document.body.classList.toggle("scrolled", scrollY > 8 && p > 0.6);
 }
 addEventListener("scroll", wordmark, { passive: true });
 addEventListener("resize", wordmark);
-document.fonts?.ready.then(() => { bigFor = 0; wordmark(); });
+
+// The rim of the glass as a map: every pixel says how far to look inwards for what it shows.
+const BENDS = "chrome" in window && CSS.supports("backdrop-filter", "url(#x)");
+function lens(node, rim, strength) {
+  const { offsetWidth: w, offsetHeight: h } = node;
+  const id = `lens-${w}-${h}`;
+  if (!w || node.lens === id) return;
+  node.lens = id;
+  const r = Math.min(parseFloat(getComputedStyle(node).borderTopLeftRadius), w / 2, h / 2);
+  const canvas = el("canvas", { width: w, height: h });
+  const pen = canvas.getContext("2d");
+  const map = pen.createImageData(w, h);
+  for (let y = 0, at = 0; y < h; y++) {
+    for (let x = 0; x < w; x++, at += 4) {
+      const [px, py] = [x + 0.5 - w / 2, y + 0.5 - h / 2];
+      const [qx, qy] = [Math.abs(px) - w / 2 + r, Math.abs(py) - h / 2 + r];
+      const out = Math.hypot(Math.max(qx, 0), Math.max(qy, 0));
+      const depth = r - out - Math.min(Math.max(qx, qy), 0);
+      const t = Math.min(1, Math.max(0, 1 - depth / rim));
+      const bend = 1 - Math.sqrt(1 - t * t); // the curve of a rounded edge
+      const [nx, ny] = out > 0 ? [Math.max(qx, 0) / out, Math.max(qy, 0) / out] : qx > qy ? [1, 0] : [0, 1];
+      map.data[at] = 127.5 - 127.5 * bend * nx * Math.sign(px);
+      map.data[at + 1] = 127.5 - 127.5 * bend * ny * Math.sign(py);
+      map.data[at + 2] = 127;
+      map.data[at + 3] = 255;
+    }
+  }
+  pen.putImageData(map, 0, 0);
+  document.getElementById(node.id ? `${node.id}-lens` : "brand-lens")?.remove();
+  document.body.insertAdjacentHTML("beforeend", `<svg id="${node.id || "brand"}-lens" width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="${id}" x="0" y="0" width="${w}" height="${h}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+    <feGaussianBlur in="SourceGraphic" stdDeviation="1.6" result="soft" /><feImage href="${canvas.toDataURL()}" x="0" y="0" width="${w}" height="${h}" result="map" /><feDisplacementMap in="soft" in2="map" scale="${strength * 2}" xChannelSelector="R" yChannelSelector="G" /></filter></svg>`);
+  node.style.setProperty("--lens", `url(#${id})`);
+}
+if (BENDS) {
+  document.documentElement.classList.add("bends");
+  const glass = new ResizeObserver(() => {
+    lens($("dock"), 24, 52);
+    lens($("brand").querySelector("a"), 15, 24);
+  });
+  glass.observe($("dock"));
+}
 
 let shownQuery = "";
 let place = 0; // where the page will be scrolled to
@@ -884,15 +965,6 @@ const empty = (text, hint) => $("view").replaceChildren(el("p", { className: "em
 
 const nothing = () => empty(`Nothing found for “${query}”.`, "Try what it is (icons, posters, case studies, animations), how it looks (dark, friendly, minimal, red) or a name.");
 
-function chips(options) {
-  $("filters").hidden = !options.length;
-  $("filters").replaceChildren(...(options.length ? [{ id: "", name: "All" }, ...options] : []).map(({ id, name }) => {
-    const button = el("button", { type: "button", textContent: name, onclick: () => ((haulFilter = id), render()) });
-    button.setAttribute("aria-pressed", haulFilter === id);
-    return button;
-  }));
-}
-
 // Changes to the sources are collected here until they are saved.
 const copyOf = (data) => structuredClone({ ...data, settings: { keep: 20, sinkAfterDays: 10, ...data.settings } });
 let draft = copyOf(config);
@@ -937,9 +1009,27 @@ async function saveSources() {
 
 const QUIET = /unreachable|asked for a break|no entries found/; // passes by itself
 
+// A page below the settings: its name and the way back.
+function pageHead(name) {
+  const back = el("button", { type: "button", className: "back", onclick: () => (history.state?.from === "settings" ? history.back() : (location.hash = "#settings")) });
+  back.setAttribute("aria-label", "Back to settings");
+  back.innerHTML = BACK;
+  return el("div", { className: "page" }, back, el("h2", { textContent: name }));
+}
+
+const themeNow = () => store.get("dredged:theme") ?? "light";
+const night = matchMedia("(prefers-color-scheme: dark)");
+function paintTheme() {
+  const theme = themeNow() === "auto" ? (night.matches ? "dark" : "light") : themeNow();
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]').content = theme === "dark" ? "#0d1719" : "#ffffff";
+}
+night.addEventListener("change", paintTheme);
+paintTheme();
+
 const views = {
   feed() {
-    // Finds that already sank out of the feed are still in the hauls.
+    // Finds that already sank out of the feed are still in the haul.
     items = query ? search(everything()) : mix(feedItems, parts);
     if (items.length) return grid();
     if (query) return nothing();
@@ -954,12 +1044,31 @@ const views = {
     grid();
   },
   hauls() {
-    if (haulFilter && !haulNames.has(haulFilter)) haulFilter = "";
-    chips(saved.hauls);
-    items = search(saved.items.filter((i) => !haulFilter || i.hauls.includes(haulFilter)));
+    items = search(saved.items);
     if (items.length) return grid();
     if (query) return nothing();
-    empty("No hauls yet.", "Salvage something from the feed, or any page with the plugin.");
+    empty("Nothing saved yet.", "Save something from the feed, or any page with the plugin.");
+  },
+  settings() {
+    const all = draft.packages.flatMap((p) => p.sources);
+    const paused = all.filter((source) => source.paused).length;
+    const line = (hash, name, hint) => {
+      const row = el("a", { href: hash }, el("span", {}, el("strong", { textContent: name }), el("small", { textContent: hint })));
+      row.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" /></svg>');
+      return el("li", {}, row);
+    };
+    const themes = el("div", { className: "themes", role: "group" }, ...["Light", "Dark", "Auto"].map((name) => {
+      const button = el("button", { type: "button", textContent: name, onclick: () => { store.set("dredged:theme", name.toLowerCase()); paintTheme(); render(); } });
+      button.setAttribute("aria-pressed", themeNow() === name.toLowerCase());
+      return button;
+    }));
+    themes.setAttribute("aria-label", "Appearance");
+    $("view").replaceChildren(el("div", { className: "settings" },
+      el("div", { className: "page" }, el("h2", { textContent: "Settings" })),
+      el("ul", {},
+        line("#sources", "Sources", `${all.length - paused} active${paused ? `, ${paused} paused` : ""}${dirty ? ", unsaved changes" : ""}`),
+        line("#log", "Log", feed.generatedAt ? `Last pulled ${ago(feed.generatedAt)}` : "No runs yet"),
+        el("li", {}, el("div", {}, el("span", {}, el("strong", { textContent: "Appearance" }), el("small", { textContent: "Auto follows this device" })), themes)))));
   },
   sources() {
     const status = (source) => {
@@ -1018,6 +1127,7 @@ const views = {
     } }, field("Address", url), field("Name", name), field("Package", pack), el("button", { className: "button", textContent: "Add source" }));
 
     $("view").replaceChildren(
+      pageHead("Sources"),
       el("div", { className: "sources" },
         el("div", { className: "fields general" },
           field("Items per source", number(draft.settings.keep, 1, 100, (value) => (draft.settings.keep = value))),
@@ -1044,9 +1154,10 @@ const views = {
     );
   },
   log() {
-    if (!feed.log?.length) return empty("No runs logged yet.", "The dredger pulls every three hours.");
+    if (!feed.log?.length) return $("view").replaceChildren(pageHead("Log"), el("p", { className: "empty" }, "No runs logged yet.", el("small", { textContent: "The dredger pulls every three hours." })));
     const reasons = { schedule: "Scheduled", change: "After a change", manual: "Started by hand" };
     $("view").replaceChildren(
+      pageHead("Log"),
       el("p", { className: "pulled", textContent: feed.generatedAt ? `Last pulled ${ago(feed.generatedAt)}` : "" }),
       el("ol", { className: "log" }, ...feed.log.map((run) => {
         const total = run.added.reduce((sum, s) => sum + s.titles.length, 0);
@@ -1069,15 +1180,13 @@ const currentView = () => { const name = location.hash.slice(1).split("/")[0]; r
 function render(fill = null) {
   const view = currentView();
   for (const link of document.querySelectorAll(".dock a")) {
-    if (link.hash === `#${view === "item" ? "feed" : view}`) link.setAttribute("aria-current", "page");
+    if (link.hash === `#${{ item: "feed", sources: "settings", log: "settings" }[view] ?? view}`) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
   rest();
   shownQuery = query;
   document.body.classList.toggle("start", view === "feed" && !query); // with the big wordmark
   wordmark();
-  chips([]);
-  closeMenu();
   slideBy = () => {};
   head = null;
   detailPaint = null;
@@ -1114,64 +1223,50 @@ function toast(text, action, run) {
   toastTimer = setTimeout(() => ($("toast").hidden = true), 5000);
 }
 
-let revision = 0; // counts the changes of the hauls
+let revision = 0; // counts the changes of the haul
 function repaint() {
   revision++;
   for (const { paint } of cards.values()) paint();
   detailPaint?.();
 }
 
-// Changes the hauls of one item. wanted: [{ id }] or [{ name }] for a new haul; empty throws it back.
-function applyHauls(data, item, wanted) {
-  const ids = wanted.map(({ id, name }) => {
-    const haul = data.hauls.find((h) => (id ? h.id === id : h.name.toLowerCase() === name.toLowerCase()));
-    if (haul) return haul.id;
-    if (!name) return null;
-    const created = { id: unique(slug(name), data.hauls.map((h) => h.id)), name };
-    data.hauls.push(created);
-    return created.id;
-  }).filter(Boolean);
-
+// Puts an item into the haul or takes it out.
+function applySave(data, item, on) {
+  delete data.hauls; // there were several boards once
+  for (const it of data.items) delete it.hauls;
   const old = data.items.find((i) => key(i.url) === key(item.url));
-  if (!ids.length) {
-    data.items = data.items.filter((i) => i !== old);
-  } else if (old) {
-    old.hauls = [...new Set(ids)];
-  } else {
-    const image = new URL(item.image, location.href).href;
-    data.items.unshift({
-      id: unique(slug(item.title), data.items.map((i) => i.id)),
-      url: item.url,
-      title: item.title,
-      text: item.text,
-      site: new URL(item.url).hostname.replace(/^www\./, ""),
-      image, // replaced by a small copy within a minute or two
-      original: image,
-      width: item.width,
-      height: item.height,
-      hauls: [...new Set(ids)],
-      date: item.date ?? null,
-      dateKind: item.dateKind ?? null,
-      kinds: item.kinds ?? [],
-      look: item.look ?? null,
-      category: item.category ?? null,
-      ...(item.video && { video: item.video, bytes: item.bytes }),
-      savedAt: new Date().toISOString(),
-    });
-  }
-  return ids;
+  if (!on) data.items = data.items.filter((i) => i !== old);
+  if (!on || old) return;
+  const image = new URL(item.original && /^https?:/.test(item.original) ? item.original : item.image, location.href).href;
+  data.items.unshift({
+    id: unique(slug(item.title), data.items.map((i) => i.id)),
+    url: item.url,
+    title: item.title,
+    text: item.text,
+    maker: item.head?.maker ?? null,
+    site: new URL(item.url).hostname.replace(/^www\./, ""),
+    image, // replaced by a small copy within a minute or two
+    original: image,
+    width: item.width,
+    height: item.height,
+    date: item.date ?? null,
+    dateKind: item.dateKind ?? null,
+    kinds: item.kinds ?? [],
+    look: item.look ?? null,
+    category: item.category ?? null,
+    ...(item.video && { video: item.video, bytes: item.bytes }),
+    savedAt: new Date().toISOString(),
+  });
 }
 
 let queue = Promise.resolve();
 let waiting = 0;
 
-function keep(item, wanted) {
+function keep(item, on) {
   // Shown at once, written in the background, one after the other.
   const local = structuredClone(saved);
-  const ids = applyHauls(local, item, wanted);
-  if (wanted.some((haul) => haul.name)) store.set("dredged:haul", ids.at(-1)); // a new board is used next
+  applySave(local, item, on);
   setSaved(local);
-  const names = ids.map((id) => haulNames.get(id));
   repaint();
   if (currentView() === "hauls") render();
 
@@ -1180,24 +1275,22 @@ function keep(item, wanted) {
     let written;
     await repo.commit(async (read) => {
       written = await read("data/hauls.json");
-      applyHauls(written, item, wanted);
+      applySave(written, item, on);
       return {
-        message: ids.length
-          ? `Salvaged: ${short(item.title, 68)}\n\nSource: ${item.url};\nHauls: ${names.join(", ")};`
-          : `Thrown back: ${short(item.title, 65)}\n\nRemoved from all hauls: ${item.url};`,
+        message: on ? `Salvaged: ${short(item.title, 68)}\n\nSource: ${item.url};` : `Thrown back: ${short(item.title, 65)}\n\nRemoved from the haul: ${item.url};`,
         files: [{ path: "data/hauls.json", json: written }],
       };
     });
     if (waiting === 1) setSaved(written);
   }).catch(async (error) => {
-    const current = await readHauls().catch(() => null);
+    const current = await readSaved().catch(() => null);
     if (current) setSaved(current);
     repaint();
     if (currentView() === "hauls") render();
-    toast(`Not saved. ${error.message}`, "Try again", () => keep(item, wanted));
+    toast(`Not saved. ${error.message}`, "Try again", () => keep(item, on));
   }).finally(() => waiting--);
 
-  toast(names.length ? `Salvaged in ${names.join(", ")}` : "Thrown back", names.length ? "Change" : "", () => chooseHaul(item));
+  toast(on ? "Saved" : "Removed", "Undo", () => keep(item, !on));
 }
 
 // Without a token the plugin can take over on the desktop.
@@ -1210,80 +1303,7 @@ function ready(item, then) {
   askToken(then);
 }
 
-const salvage = (item, anchor) => ready(item, () => {
-  const haul = nextHaul();
-  // Already saved, or no board to put it on yet: let the person choose.
-  if (savedAs(item) || !haul) return chooseHaul(item, anchor);
-  keep(item, [{ id: haul }]);
-});
-
-// The boards as a menu below the button. A find can be on several boards.
-let closeMenu = () => {};
-const chooseHaul = (item, anchor) => ready(item, () => {
-  const menu = $("picker");
-  closeMenu();
-  const show = () => {
-    const mine = savedAs(item)?.hauls ?? [];
-    $("picker-list").replaceChildren(...saved.hauls.map((haul) => {
-      const on = mine.includes(haul.id);
-      const row = el("button", { type: "button", textContent: haul.name });
-      row.setAttribute("aria-pressed", on);
-      row.onclick = () => {
-        if (!on) store.set("dredged:haul", haul.id);
-        keep(item, (on ? mine.filter((id) => id !== haul.id) : [...mine, haul.id]).map((id) => ({ id })));
-        if (mine.length) show(); // several boards can be switched one after the other
-        else closeMenu();
-      };
-      return el("li", {}, row);
-    }));
-    $("picker-remove").hidden = !mine.length;
-  };
-  $("picker-new").value = "";
-  $("picker-form").onsubmit = (event) => {
-    event.preventDefault();
-    const name = $("picker-new").value.trim();
-    if (!name) return;
-    keep(item, [...(savedAs(item)?.hauls ?? []).map((id) => ({ id })), { name }]);
-    closeMenu();
-  };
-  $("picker-remove").onclick = () => {
-    keep(item, []);
-    closeMenu();
-  };
-  show();
-  menu.hidden = false;
-
-  // Below the button, or above it when there is no room; always inside the window.
-  const middle = document.documentElement.clientWidth / 2;
-  const spot = anchor?.isConnected ? anchor.getBoundingClientRect() : { left: middle - 140, right: middle + 140, top: innerHeight - 90, bottom: innerHeight - 90 };
-  const { offsetWidth: width, offsetHeight: height } = menu;
-  const floor = $("dock").getBoundingClientRect().top;
-  const below = spot.bottom + 6 + height <= floor || spot.top - 6 - height < 0;
-  menu.style.left = `${scrollX + Math.max(8, Math.min(spot.right - width, document.documentElement.clientWidth - width - 8))}px`;
-  menu.style.top = `${scrollY + Math.max(8, Math.min(below ? spot.bottom + 6 : spot.top - 6 - height, floor - height - 8))}px`;
-  if (anchor?.closest(".focus")) menu.style.left = `${scrollX + Math.max(8, Math.min(spot.left, document.documentElement.clientWidth - width - 8))}px`;
-
-  const card = anchor?.closest(".card");
-  card?.classList.add("choosing");
-  // The first tap beside the menu only closes it.
-  const swallow = (event) => { event.preventDefault(); event.stopPropagation(); };
-  const outside = (event) => {
-    if (menu.contains(event.target) || anchor?.contains(event.target)) return;
-    addEventListener("click", swallow, { capture: true, once: true });
-    setTimeout(() => removeEventListener("click", swallow, { capture: true }), 400);
-    closeMenu();
-  };
-  const escape = (event) => event.key === "Escape" && closeMenu();
-  setTimeout(() => addEventListener("pointerdown", outside));
-  addEventListener("keydown", escape);
-  closeMenu = () => {
-    menu.hidden = true;
-    card?.classList.remove("choosing");
-    removeEventListener("pointerdown", outside);
-    removeEventListener("keydown", escape);
-    closeMenu = () => {};
-  };
-});
+const salvage = (item) => ready(item, () => keep(item, !savedAs(item)));
 
 function askToken(then) {
   const dialog = $("connect");
@@ -1299,7 +1319,7 @@ function askToken(then) {
       await candidate.test();
       store.set("dredged:token", token);
       repo = candidate;
-      setSaved(await readHauls());
+      setSaved(await readSaved());
       dialog.close();
       repaint();
       then?.();
@@ -1342,7 +1362,6 @@ addEventListener("keydown", (event) => {
   }
 });
 
-document.documentElement.classList.toggle("app", Boolean(asApp));
 if ("serviceWorker" in navigator && !LOCAL) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 const refresh = () => {
@@ -1378,7 +1397,7 @@ if (asApp) {
     document.body.classList.toggle("armed", pull >= FAR);
   };
   addEventListener("touchstart", (event) => {
-    from = scrollY <= 0 && event.touches.length === 1 && !event.target.closest(".slider,.dock,.menu,dialog,.hold") ? event.touches[0].clientY : null;
+    from = scrollY <= 0 && event.touches.length === 1 && !event.target.closest(".slider,.dock,dialog") ? event.touches[0].clientY : null;
   }, { passive: true });
   addEventListener("touchmove", (event) => {
     if (from === null) return;
@@ -1417,13 +1436,12 @@ function keepView(id, view) {
   kept.delete(id);
   if (!["feed", "hauls", "item"].includes(view) || !cards.size && view !== "item") return;
   rest();
-  kept.set(id, { view, nodes: [...$("view").childNodes], cards, items, head, columns, addMore, detailPaint, slideBy, settle, haulFilter, revision, query: shownQuery, width: innerWidth, y: leftAt });
+  kept.set(id, { view, nodes: [...$("view").childNodes], cards, items, head, columns, addMore, detailPaint, slideBy, settle, revision, query: shownQuery, width: innerWidth, y: leftAt });
   while (kept.size > KEPT) kept.delete(kept.keys().next().value);
 }
 function bringBack(old) {
   render(() => {
     ({ cards, items, head, columns, addMore, detailPaint, slideBy, settle } = old);
-    if (old.view === "hauls") chips(saved.hauls);
     $("view").replaceChildren(...old.nodes);
   });
   shownQuery = query = $("search").value = old.query;
@@ -1451,6 +1469,7 @@ addEventListener("hashchange", () => {
   clearTimeout(placing);
   leftAt = scrollY;
   keepView(step, shownView);
+  const from = shownView;
   shownView = currentView();
 
   const state = history.state;
@@ -1459,13 +1478,12 @@ addEventListener("hashchange", () => {
   resumeFeed = false;
   step = state?.id ?? crypto.randomUUID();
   const y = old?.y ?? state?.y ?? 0; // only known when going back
-  history.replaceState({ ...state, id: step, inside: true, y }, "");
+  history.replaceState({ from, ...state, id: step, inside: true, y }, "");
 
   // Boards that changed in the meantime are shown anew, at the same place.
   const same = old && old.width === innerWidth && (old.view !== "hauls" || old.revision === revision);
   if (same) return bringBack(old);
   if (old || state?.q !== undefined) query = $("search").value = old?.query ?? state.q;
-  if (old?.view === "hauls") haulFilter = old.haulFilter;
   place = y;
   render();
   place = 0;

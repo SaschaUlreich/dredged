@@ -113,28 +113,32 @@
           "name": "Pentagram",
           "url": "https://www.pentagram.com/work",
           "type": "page",
-          "match": "/work/"
+          "match": "/work/",
+          "maker": "Pentagram"
         },
         {
           "id": "jung-von-matt",
           "name": "Jung von Matt",
           "url": "https://www.jvm.com/",
           "type": "page",
-          "match": "/work/"
+          "match": "/work/",
+          "maker": "Jung von Matt"
         },
         {
           "id": "punkt-form-strich",
           "name": "Punkt Form Strich",
           "url": "https://www.punktformstrich.at/projects",
           "type": "page",
-          "match": "/projekte/"
+          "match": "/projekte/",
+          "maker": "Punkt Form Strich"
         },
         {
           "id": "moodley-work",
           "name": "moodley Work",
           "url": "https://moodley.com/en/work",
           "type": "page",
-          "match": "/en/work/"
+          "match": "/en/work/",
+          "maker": "moodley"
         },
         {
           "id": "moodley-insights",
@@ -142,7 +146,8 @@
           "url": "https://moodley.com/en/insights",
           "type": "page",
           "match": "/en/insights/",
-          "category": "article"
+          "category": "article",
+          "maker": "moodley"
         }
       ],
       "category": "case-study"

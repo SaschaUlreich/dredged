@@ -37,7 +37,6 @@ let page;
 
 const covers = [];
 let current = 0;
-const picked = new Set();
 
 async function showCover() {
   $("position").textContent = covers.length ? `${current + 1} / ${covers.length}` : "0";
@@ -88,47 +87,20 @@ async function takeScreenshot() {
   await showCover();
 }
 
-function showHauls(hauls) {
-  $("hauls").replaceChildren(
-    ...hauls.map((haul) => {
-      const chip = document.createElement("button");
-      chip.type = "button";
-      chip.textContent = haul.name;
-      const paint = () => chip.setAttribute("aria-pressed", picked.has(haul.id));
-      chip.onclick = () => {
-        if (!picked.delete(haul.id)) picked.add(haul.id);
-        paint();
-      };
-      paint();
-      return chip;
-    }),
-  );
-}
-
 async function salvage() {
   const form = $("salvage");
-  const newHaul = $("new-haul").value.trim();
   if (!covers.length) return say(form, "Every find needs an image. Take a screenshot.", "error");
-  if (!picked.size && !newHaul) return say(form, "Pick a haul or name a new one.", "error");
 
   say(form, "Salvaging …");
   const image = await compress(covers[current]);
   const encoded = await base64(image.blob);
   const url = job.item?.url ?? (page.url && new URL(page.url).pathname !== "/" ? page.url : page.pageUrl);
   const title = $("title").value.trim();
-  let into = [];
 
   await repo.commit(async (read) => {
     const data = await read("data/hauls.json");
-    const ids = [...picked].filter((id) => data.hauls.some((h) => h.id === id));
-    if (newHaul) {
-      let haul = data.hauls.find((h) => h.name.toLowerCase() === newHaul.toLowerCase());
-      if (!haul) {
-        haul = { id: unique(slug(newHaul), data.hauls.map((h) => h.id)), name: newHaul };
-        data.hauls.push(haul);
-      }
-      ids.push(haul.id);
-    }
+    delete data.hauls; // there were several boards once
+    for (const it of data.items) delete it.hauls;
     const old = data.items.find((i) => key(i.url) === key(url));
     const id = old?.id ?? unique(slug(title), data.items.map((i) => i.id));
     const item = {
@@ -140,20 +112,17 @@ async function salvage() {
       image: `data/images/${id}.webp`,
       width: image.width,
       height: image.height,
-      hauls: [...new Set([...(old?.hauls ?? []), ...ids])],
       date: (job.item ?? page).date ?? old?.date ?? null,
       dateKind: (job.item ?? page).dateKind ?? old?.dateKind ?? null,
       savedAt: old?.savedAt ?? new Date().toISOString(),
     };
     data.items = [item, ...data.items.filter((i) => i !== old)];
-    into = data.hauls.filter((h) => item.hauls.includes(h.id)).map((h) => h.name);
-    await chrome.storage.local.set({ lastHauls: [...new Set(ids)] });
     return {
-      message: `Salvaged: ${oneLine(title, 68)}\n\nSource: ${url};\nHauls: ${into.join(", ")};`,
+      message: `Salvaged: ${oneLine(title, 68)}\n\nSource: ${url};`,
       files: [{ path: "data/hauls.json", json: data }, { path: item.image, base64: encoded }],
     };
   });
-  say(form, `Saved in ${into.join(", ")}.`);
+  say(form, "Saved.");
   setTimeout(close, 1100);
 }
 
@@ -282,7 +251,6 @@ async function start() {
   const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: job.tabId }, files: ["links.js", "collect.js"] });
   page = result;
 
-  const { lastHauls = [] } = await chrome.storage.local.get("lastHauls");
   covers.push(...(job.item ? [job.item.image] : [...new Set([job.image, ...page.images])]).filter((src) => /^(https?|data):/.test(src ?? "")));
   $("title").value = job.item?.title ?? page.title;
   $("text").value = oneLine(job.item?.text ?? page.text, 300);
@@ -308,12 +276,9 @@ async function start() {
   siteHint().then((hint) => ($("site-hint").textContent = hint));
 
   try {
-    const [hauls, sources] = await Promise.all([repo.read("data/hauls.json"), repo.read("data/sources.json")]);
-    for (const id of lastHauls) if (hauls.hauls.some((h) => h.id === id)) picked.add(id);
-    showHauls(hauls.hauls);
+    const sources = await repo.read("data/sources.json");
     showPackages(sources.packages);
   } catch (error) {
-    say($("salvage"), error.message, "error");
     say($("source"), error.message, "error");
   }
 }
