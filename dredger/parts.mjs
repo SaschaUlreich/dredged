@@ -24,7 +24,7 @@ function fileWords(url) {
   if (/poster[\W_]*(image|frame)|\d[\W_]\d+[\W_]*poster|video|thumb/i.test(name)) return [];
   return words(
     name
-      .replace(/mobile|desktop|tablet/gi, " ")
+      .replace(/mobile|desktop|tablet|hero/gi, " ") // "hero" is just the first image of an article
       .replace(/\.[a-z0-9]{2,5}$/i, "")
       .replace(/-?\d+x\d+/g, " ")
       .replace(/([a-z])([A-Z])/g, "$1 $2")

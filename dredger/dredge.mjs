@@ -15,8 +15,9 @@ const DAY = 86_400_000;
 const MAX_TRIES = 3;
 const LOG_LENGTH = 80; // about ten days of runs
 const HERO_RULES = 2; // raise it to photograph all hero sections again
+const HERO_MINUTES = 8; // the rest follows in the next run
 const HEROES_PER_RUN = 60;
-const RULES = 8; // raise it when covers, texts or dates are picked differently: items are then read again
+const RULES = 9; // raise it when covers, texts or dates are picked differently: items are then read again
 const now = Date.now();
 
 const readJson = async (path, fallback) => {
@@ -164,8 +165,9 @@ const heroes = [...items.values()]
   .filter((item) => item.visit && item.heroRules !== HERO_RULES && item.sources.some((id) => withHero.has(id)))
   .slice(0, HEROES_PER_RUN);
 let taken = 0;
+const heroEnd = Date.now() + HERO_MINUTES * 60_000;
 await Promise.all([1, 2, 3, 4].map(async () => {
-  for (let item = heroes.shift(); item; item = heroes.shift()) {
+  for (let item = heroes.shift(); item && Date.now() < heroEnd; item = heroes.shift()) {
     item.heroRules = HERO_RULES;
     try {
       const shot = await heroShot(item.visit);

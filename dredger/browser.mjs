@@ -12,7 +12,7 @@ let browser;
 
 async function open(url) {
   await assertAllowed(url);
-  browser ??= puppeteer.launch({ executablePath: CHROME, args: ["--no-sandbox", "--hide-scrollbars", "--mute-audio", "--enable-unsafe-swiftshader"] });
+  browser ??= puppeteer.launch({ protocolTimeout: 60_000, executablePath: CHROME, args: ["--no-sandbox", "--hide-scrollbars", "--mute-audio", "--enable-unsafe-swiftshader"] });
   const page = await (await browser).newPage();
   await page.setViewport({ width: 1280, height: 800 });
   try {

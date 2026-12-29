@@ -1,7 +1,7 @@
 // Shared by the extension and the dredger: finds the groups of links on a page
 // that look like entries (projects, articles), e.g. everything under /work/.
 (() => {
-  const SKIP_SEGMENT = /^(tags?|categor(y|ies)|authors?|page|search|login|signin|signup|register|account|cart|privacy.*|data-privacy|datenschutz|imprint|impressum|agb|terms.*|legal|cookies?.*|contact|kontakt|jobs?|careers?|karriere)$/i;
+  const SKIP_SEGMENT = /^(tags?|types?|styles?|templates?|categor(y|ies)|authors?|page|search|login|signin|signup|register|account|cart|privacy.*|data-privacy|datenschutz|imprint|impressum|agb|terms.*|legal|cookies?.*|contact|kontakt|jobs?|careers?|karriere)$/i;
   const SKIP_FILE = /\.(pdf|zip|jpe?g|png|gif|webp|avif|svg|mp4|webm|css|js|xml|json|ico)$/i;
 
   const bareHost = (host) => host.replace(/^www\./, "");
