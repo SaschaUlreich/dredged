@@ -24,7 +24,7 @@ concurrency:
 jobs:
   dredge:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
 
@@ -35,6 +35,9 @@ jobs:
           cache-dependency-path: dredger/package-lock.json
 
       - run: npm ci --prefix dredger
+
+      # Takes the stills of videos.
+      - run: sudo apt-get install -y -q --no-install-recommends ffmpeg || true
 
       - name: Load the last feed
         run: |

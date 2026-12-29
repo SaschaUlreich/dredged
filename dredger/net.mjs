@@ -5,7 +5,7 @@ import robotsParser from "robots-parser";
 setDefaultAutoSelectFamilyAttemptTimeout(5000);
 
 const AGENT = "DredgedBot";
-const USER_AGENT = `Mozilla/5.0 (compatible; ${AGENT}/0.1; +https://github.com/SaschaUlreich/dredged)`;
+export const USER_AGENT = `Mozilla/5.0 (compatible; ${AGENT}/0.1; +https://github.com/SaschaUlreich/dredged)`;
 const TIMEOUT = 25_000;
 const PAUSES = [4_000, 15_000]; // before the second and the third try
 const robots = new Map();
@@ -90,6 +90,19 @@ async function askForImage(url, accept, tries, extra) {
   const res = await request(url, accept, tries, extra);
   if (res.status === 429) resting.add(hostname);
   return res;
+}
+
+export function mayAsk(url) {
+  const { hostname } = new URL(url);
+  if (resting.has(hostname)) throw Object.assign(new Error(`${hostname} asked for a break`), { unreachable: true });
+}
+
+// The size of a file without loading it. Unknown counts as 0.
+export async function getSize(url) {
+  const res = await askForImage(url, "video/*,*/*;q=0.8", 0, { range: "bytes=0-1" });
+  await res.body?.cancel();
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return Number(res.headers.get("content-range")?.split("/")[1] ?? res.headers.get("content-length")) || 0;
 }
 
 export async function getImage(url) {

@@ -46,6 +46,27 @@ export function bestSource(node, base) {
   return src ? normalize(src, base)?.href ?? null : null;
 }
 
+// Many sites offer smaller versions of their images. The feed shows those, they load much faster.
+const CARD = 640;
+export function smallVersions($, base) {
+  const small = new Map();
+  $("img,source").each((_, el) => {
+    const node = $(el);
+    const offers = (node.attr("srcset") || node.attr("data-srcset") || node.attr("data-lazy-srcset") || "")
+      .split(/,\s+/)
+      .map((part) => part.trim().split(/\s+/))
+      .filter(([src, size]) => src && !src.startsWith("data:") && /^\d+w$/.test(size ?? ""))
+      .map(([src, size]) => ({ src, width: parseInt(size, 10) }))
+      .sort((a, b) => a.width - b.width);
+    if (offers.length < 2) return;
+    const pick = offers.find((offer) => offer.width >= CARD) ?? offers.at(-1);
+    const url = normalize(pick.src, base)?.href;
+    const big = normalize(offers.at(-1).src, base)?.href;
+    if (url && big && !small.has(imageKey(big))) small.set(imageKey(big), url);
+  });
+  return small;
+}
+
 export function kindsIn(list) {
   const text = ` ${list.join(" ")} `;
   const found = kinds.filter((kind) => kind.words.some((word) => text.includes(` ${word} `)));
@@ -110,14 +131,33 @@ export function findParts(html, base) {
 
   const all = [...images.values()];
   for (const field of ["alt", "file", "caption"]) withoutCommon(all, field);
-  return all.flatMap(({ src, label, above, caption, alt, file, heading }) => {
+  return all.flatMap(({ src, label, above, caption, alt, file, heading }, at) => {
     // The first place that names a kind wins; a heading is the weakest hint.
     for (const list of [caption, file, alt, heading]) {
       const ids = kindsIn(list);
-      if (ids.length) return [{ image: src, kinds: ids, label: (label || above || "").slice(0, 160) }];
+      if (ids.length) return [{ at, image: src, kinds: ids, label: (label || above || "").slice(0, 160) }];
     }
-    return [{ image: src, kinds: [], label: (label || above || "").slice(0, 160) }];
+    return [{ at, image: src, kinds: [], label: (label || above || "").slice(0, 160) }];
   }).sort((a, b) => (b.kinds.length > 0) - (a.kinds.length > 0)); // named ones first, if a page has too many
+}
+
+// The name of any other element of a page, such as a video.
+export function nameOf($, node, file) {
+  const caption = node.closest("figure").find("figcaption").first().text().replace(/\s+/g, " ").trim();
+  const above = headingAbove($, node);
+  for (const list of [words(caption), fileWords(file), words(above)]) {
+    const kinds = kindsIn(list);
+    if (kinds.length) return { kinds, label: (caption || above).slice(0, 160) };
+  }
+  return { kinds: [], label: (caption || above).slice(0, 160) };
+}
+
+// Moving GIF, WebP and AVIF files say so at their beginning.
+export function isAnimated(head) {
+  const start = head.toString("latin1", 0, 32);
+  if (start.startsWith("GIF")) return head.includes("NETSCAPE2.0");
+  if (start.startsWith("RIFF") && start.slice(8, 16) === "WEBPVP8X") return Boolean(head[20] & 2);
+  return start.slice(4, 12) === "ftypavis";
 }
 
 export async function measureParts(parts, cover, limit = MAX_PARTS) {
@@ -127,14 +167,16 @@ export async function measureParts(parts, cover, limit = MAX_PARTS) {
   for (let at = 0; at < wanted.length && good.length < limit; at += 4) {
     const batch = await Promise.all(wanted.slice(at, at + 4).map(async (part) => {
       try {
-        const { width, height } = await sharp(await getImageHead(part.image)).metadata();
+        const head = await getImageHead(part.image);
+        const { width, height } = await sharp(head).metadata();
         const ratio = width / height;
-        return width >= (part.kinds.length ? 500 : 700) && ratio < 3 && ratio > 1 / 3 ? { ...part, width, height } : null;
+        return width >= (part.kinds.length || isAnimated(head) ? 480 : 700) && ratio < 3 && ratio > 1 / 3 ? { ...part, width, height, ...(isAnimated(head) && { motion: true }) } : null;
       } catch {
         return null; // not reachable or not an image
       }
     }));
     good.push(...batch.filter(Boolean));
   }
-  return good.slice(0, limit);
+  // Back into the order of the page.
+  return good.slice(0, limit).sort((a, b) => a.at - b.at).map(({ at, ...part }) => part);
 }

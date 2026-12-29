@@ -35,7 +35,8 @@
           "pin": 1,
           "hero": true
         }
-      ]
+      ],
+      "category": "website"
     },
     {
       "id": "web",
@@ -49,7 +50,25 @@
           "type": "page",
           "hero": true
         }
-      ]
+      ],
+      "category": "website"
+    },
+    {
+      "id": "motion",
+      "name": "Motion",
+      "weight": 3,
+      "sources": [
+        {
+          "id": "bpo-motion",
+          "name": "BP&O Motion",
+          "url": "https://bpando.org/collections/motion/",
+          "type": "page",
+          "match": "/*/*/*/",
+          "kind": "motion",
+          "keep": 40
+        }
+      ],
+      "category": "case-study"
     },
     {
       "id": "magazines",
@@ -60,7 +79,8 @@
           "id": "creative-boom",
           "name": "Creative Boom",
           "url": "https://www.creativeboom.com/feed/",
-          "type": "feed"
+          "type": "feed",
+          "category": "article"
         },
         {
           "id": "bpo",
@@ -80,7 +100,8 @@
           "url": "https://visuelle.co.uk/",
           "type": "site"
         }
-      ]
+      ],
+      "category": "case-study"
     },
     {
       "id": "studios",
@@ -120,9 +141,11 @@
           "name": "moodley Insights",
           "url": "https://moodley.com/en/insights",
           "type": "page",
-          "match": "/en/insights/"
+          "match": "/en/insights/",
+          "category": "article"
         }
-      ]
+      ],
+      "category": "case-study"
     },
     {
       "id": "collections",
@@ -291,7 +314,8 @@
           "kind": "social",
           "keep": 20
         }
-      ]
+      ],
+      "category": "case-study"
     },
     {
       "id": "icons",
@@ -307,7 +331,8 @@
           "include": "icon",
           "roundup": true,
           "keep": 8,
-          "weight": 2
+          "weight": 2,
+          "category": "list"
         },
         {
           "id": "ios-icon-gallery",
@@ -329,7 +354,8 @@
           "group": "app-icons",
           "weight": 1
         }
-      ]
+      ],
+      "category": "icon"
     }
   ]
 }

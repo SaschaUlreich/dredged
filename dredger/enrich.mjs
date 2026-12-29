@@ -4,7 +4,8 @@ import sharp from "sharp";
 import "../extension/links.js";
 import { iso, sitemapDates } from "./find.mjs";
 import { getImage, getPage, getText } from "./net.mjs";
-import { findParts, measureParts } from "./parts.mjs";
+import { findParts, imageKey, isAnimated, measureParts, smallVersions } from "./parts.mjs";
+import { findVideos, readVideos } from "./video.mjs";
 import { screenshot } from "./browser.mjs";
 
 const { normalize } = globalThis.DredgedLinks;
@@ -60,11 +61,12 @@ function bodyImages($, base) {
 
 // Loads the image and accepts it only if it is big enough and not a strip.
 async function probe(url, minWidth) {
-  const { width, height, pages, pageHeight, format } = await sharp(await getImage(url)).metadata();
+  const data = await getImage(url);
+  const { width, height, pages, pageHeight, format } = await sharp(data).metadata();
   const h = pages > 1 ? pageHeight ?? height : height;
   const ratio = width / h;
   if (format === "svg" || width < minWidth || ratio > 3 || ratio < 1 / 3) return null;
-  return { image: url, width, height: h };
+  return { image: url, width, height: h, ...(isAnimated(data) && { motion: true }) };
 }
 
 // taken: images that other entries of the source already use, such as the photo of an author.
@@ -135,6 +137,8 @@ export async function enrich(entry, taken = new Set()) {
 
   let pageError = null;
   let parts = [];
+  let videos = [];
+  let small = new Map();
   let visit = null;
   {
     try {
@@ -147,7 +151,11 @@ export async function enrich(entry, taken = new Set()) {
       done.title ||= pageTitle;
       done.text ||= $('meta[property="og:description"]').attr("content") || $('meta[name="description"]').attr("content") || "";
       if (!done.date) Object.assign(done, await pageDate($, page));
-      if (!entry.onlyCover) parts = findParts(page.text, page.url);
+      if (!entry.onlyCover) {
+        parts = findParts(page.text, page.url);
+        videos = findVideos(page.text, page.url);
+      }
+      small = smallVersions($, page.url);
       // Galleries of websites link to the real thing in their headline, or with its bare domain as text.
       const saysDomain = (a) => $(a).text().trim().toLowerCase().replace(/^www\.|\/$/g, "") === normalize($(a).attr("href"), page.url)?.hostname.replace(/^www\./, "");
       const outside = $("h1 a[href^='http']").toArray().concat($("a[href^='http']").toArray().filter((a) => /^\W*(visit|launch|view|open|go to)\b.{0,20}$/i.test($(a).text().trim()) || saysDomain(a)));
@@ -176,5 +184,21 @@ export async function enrich(entry, taken = new Set()) {
     cover = { shot: shot.data, width: shot.width, height: shot.height };
   }
   if (!done.title) throw new Error("no title");
-  return { ...done, title: shorten(done.title, 140), text: shorten(done.text), ...cover, parts: await measureParts(parts, cover?.image, entry.roundup ? 30 : undefined), visit, incomplete: Boolean(pageError) };
+  const light = (it) => {
+    const version = it.image && !it.motion && small.get(imageKey(it.image));
+    return version ? { ...it, small: version } : it;
+  };
+  const images = await measureParts(parts, cover.image, entry.roundup ? 30 : undefined);
+  return {
+    ...done,
+    title: shorten(done.title, 140),
+    text: shorten(done.text),
+    small: undefined,
+    motion: undefined,
+    video: undefined,
+    ...light(cover),
+    parts: [...(await readVideos(videos, entry.videos)), ...images.map(light)],
+    visit,
+    incomplete: Boolean(pageError),
+  };
 }

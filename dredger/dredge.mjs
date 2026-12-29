@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import sharp from "sharp";
 import { closeBrowser, heroShot } from "./browser.mjs";
 import { enrich } from "./enrich.mjs";
 import { findEntries } from "./find.mjs";
@@ -21,7 +22,7 @@ const HERO_MINUTES = 8; // the rest follows in the next run
 const HEROES_PER_RUN = 60;
 const READ_MINUTES = 25; // for reading old entries again after new rules
 const LOOK_MINUTES = 10; // for measuring colours and shapes, the rest follows in the next run
-const RULES = 11; // raise it when covers, texts or dates are picked differently: items are then read again
+const RULES = 12; // raise it when covers, texts or dates are picked differently: items are then read again
 const rulesOf = (source) => (source.hero ? RULES + 0.1 : RULES); // .1: link to the real website
 const now = Date.now();
 
@@ -52,6 +53,8 @@ const known = new Set(sources.map((s) => s.id));
 const readEnd = Date.now() + READ_MINUTES * 60_000;
 const opened = new Map(); // case studies by page: their images belong to the first entry that shows them
 const items = new Map();
+const videos = new Map(); // stills by the address of the video
+for (const part of previous.items.flatMap((item) => [item, ...(item.parts ?? [])])) if (part.video) videos.set(part.video, part);
 const looks = new Map(); // by image, so every image is measured only once
 for (const item of previous.items) for (const it of [item, item.hero, ...(item.parts ?? [])]) if (it?.look) looks.set(it.image, it.look);
 for (const item of previous.items) {
@@ -59,6 +62,7 @@ for (const item of previous.items) {
   item.pin = null;
   if (item.sources.length && !globalThis.DredgedLinks.isOverview(item.url)) items.set(item.id, item);
 }
+for (const item of items.values()) if (item.parts?.length && Math.floor(item.rules) === RULES) opened.set(key(item.url.split("#")[0]), item.id);
 for (const id of Object.keys(state.seen)) if (!known.has(id)) delete state.seen[id];
 
 async function read(entry, source, id) {
@@ -66,13 +70,26 @@ async function read(entry, source, id) {
   if (!opened.has(page)) opened.set(page, id);
   const onlyCover = source.group === "app-icons" || opened.get(page) !== id;
   const others = [...items.values()].filter((i) => i.id !== id && i.sources.includes(source.id));
-  const { shot, incomplete, ...details } = await enrich({ ...entry, roundup: source.roundup, onlyCover }, new Set(others.map((i) => i.image)));
+  const { shot, incomplete, ...details } = await enrich({ ...entry, roundup: source.roundup, onlyCover, videos }, new Set(others.map((i) => i.image)));
   if (shot) {
     details.image = `shots/${id}.webp`;
     await writeFile(join(OUT, details.image), shot);
     looks.delete(details.image);
   }
+  for (const part of details.parts) {
+    if (!part.still) continue;
+    await writeFile(join(OUT, part.image), part.still);
+    delete part.still;
+  }
   if (source.kind) details.kinds = [source.kind];
+  if (source.kind === "motion") {
+    // The moving part is what this source is about.
+    const clip = details.parts.find((part) => part.video) ?? details.parts.find((part) => part.motion);
+    if (clip) {
+      details.parts = details.parts.filter((part) => part !== clip);
+      Object.assign(details, { image: clip.image, video: clip.video, motion: true, bytes: clip.bytes, width: clip.width, height: clip.height });
+    } else if (!details.motion) details.kinds = [];
+  }
   // Without its page the single images are missing, so it is read again next time.
   return { ...details, rules: incomplete ? RULES - 0.5 : rulesOf(source) };
 }
@@ -212,7 +229,7 @@ const kept = newest.filter((item) => {
 // An image that several projects show is a teaser or a share image. It stays only
 // with the project its name or description talks about.
 const wordsOf = (text) => new Set(text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3));
-const owners = Map.groupBy(kept.flatMap((item) => (item.parts ?? []).map((part) => ({ item, part }))), ({ part }) => imageKey(part.image));
+const owners = Map.groupBy(kept.flatMap((item) => (item.parts ?? []).map((part) => ({ item, part }))), ({ part }) => part.video ?? imageKey(part.image));
 for (const group of owners.values()) {
   if (group.length < 2) continue;
   const fit = group.map(({ item, part }) => {
@@ -225,16 +242,34 @@ for (const group of owners.values()) {
   });
 }
 
+// Images without a smaller version of their own get a preview, if they are heavy.
+const HEAVY = 200 * 1024;
+const previews = new Map();
+for (const item of previous.items) for (const it of [item, ...(item.parts ?? [])]) if (it.preview !== undefined) previews.set(it.image, it.preview);
+async function preview(it, data) {
+  if (data.length < HEAVY) return null;
+  const path = `shots/s-${createHash("sha1").update(it.image).digest("hex").slice(0, 12)}.webp`;
+  await writeFile(join(OUT, path), await sharp(data).resize({ width: 560, withoutEnlargement: true }).webp({ quality: 55 }).toBuffer());
+  return path;
+}
+
 // Colours and shapes of every image, for similar things and words such as "dark".
 const pictures = kept.flatMap((item) => [item, item.hero, ...(item.parts ?? [])]).filter((it) => it?.image);
-for (const it of pictures) it.look = looks.get(it.image) ?? null;
-const unmeasured = pictures.filter((it) => !it.look);
+const isRemote = (it) => /^https?:/.test(it.image);
+const needsPreview = (it) => isRemote(it) && !it.small && !it.motion && it.preview === undefined;
+for (const it of pictures) {
+  it.look = looks.get(it.image) ?? null;
+  if (!it.small && previews.has(it.image)) it.preview = previews.get(it.image);
+}
+const unmeasured = pictures.filter((it) => !it.look || needsPreview(it));
 const lookEnd = Date.now() + LOOK_MINUTES * 60_000;
 let measured = 0;
 await Promise.all(Array.from({ length: 8 }, async () => {
   for (let it = unmeasured.shift(); it && Date.now() < lookEnd; it = unmeasured.shift()) {
     try {
-      it.look = looks.get(it.image) ?? (await measure(/^https?:/.test(it.image) ? await getImage(it.image) : await readFile(join(OUT, it.image))));
+      const data = isRemote(it) ? await getImage(it.small && !it.look ? it.small : it.image) : await readFile(join(OUT, it.image));
+      it.look ??= looks.get(it.image) ?? (await measure(data));
+      if (needsPreview(it)) it.preview = await preview(it, data);
       looks.set(it.image, it.look);
       measured++;
     } catch { /* tried again in the next run */ }
@@ -242,7 +277,7 @@ await Promise.all(Array.from({ length: 8 }, async () => {
 }));
 console.log(`${measured} images measured, ${pictures.filter((it) => !it.look).length} without colours and shapes`);
 
-const shots = new Set(kept.flatMap((item) => [item.image, item.hero?.image]));
+const shots = new Set(kept.flatMap((item) => [item.image, item.hero?.image, item.preview, ...(item.parts ?? []).flatMap((part) => [part.image, part.preview])]));
 for (const file of await readdir(join(OUT, "shots"))) {
   if (!shots.has(`shots/${file}`)) await rm(join(OUT, "shots", file));
 }

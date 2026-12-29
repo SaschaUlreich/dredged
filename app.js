@@ -34,17 +34,24 @@ let repo = store.get("dredged:token") ? connect(store.get("dredged:token")) : nu
 const readSources = () => (repo ? repo.read("data/sources.json").catch(() => get(`${MAIN}data/sources.json`)) : get(`${MAIN}data/sources.json`));
 const readHauls = () => (repo ? repo.read("data/hauls.json").catch(() => get(`${MAIN}data/hauls.json`)) : get(`${MAIN}data/hauls.json`));
 
-const [feed, firstHauls, config, { kinds }, { looks }] = await Promise.all([
+const [feed, firstHauls, config, { kinds }, { looks }, { categories }] = await Promise.all([
   get(`${FEED}feed.json`).catch(() => ({ items: [], sources: {}, missing: true })),
   readHauls().catch(() => ({ hauls: [], items: [] })),
   readSources().catch(() => ({ packages: [] })),
   get(`${MAIN}data/kinds.json`).catch(() => ({ kinds: [] })),
   get(`${MAIN}data/looks.json`).catch(() => ({ looks: [] })),
+  get(`${MAIN}data/categories.json`).catch(() => ({ categories: [] })),
 ]);
 
 const packages = new Map(config.packages.map((p) => [p.id, p]));
 const sources = new Map(config.packages.flatMap((p) => p.sources.filter((s) => !s.paused).map((s) => [s.id, { ...s, package: p }])));
 const kindById = new Map(kinds.map((kind) => [kind.id, kind]));
+const categoryById = new Map(categories.map((category) => [category.id, category]));
+const categoryOf = (item, from) => (/^(the )?(top \d+|\d+ best|best )/i.test(item.title) ? "list" : from?.category ?? from?.package.category ?? null);
+const moving = (item) => Boolean(item.video || item.motion);
+const withMotion = (item) => (moving(item) && !item.kinds?.includes("motion") ? [...(item.kinds ?? []), "motion"] : item.kinds ?? []);
+// The feed shows the smallest version that is sharp enough, the opened image the full one.
+const lightOf = (item) => (item.small ? item.small : item.preview ? address(item.preview) : null);
 let haulFilter = "";
 
 const key = (url) => url.replace(/^https?:\/\/(www\.)?/, "").replace(/[/#]+$/, "");
@@ -112,12 +119,16 @@ function spread(list) {
   }
   return result;
 }
+const address = (path) => (/^https?:/.test(path) ? path : `${FEED}${path}`);
 const drawn = feed.items
   .filter((item) => item.sources.some((id) => sources.has(id)))
   .map((item) => ({
     ...item,
     image: /^https?:/.test(item.image) ? item.image : `${FEED}${item.image}`,
     from: sources.get(item.sources.find((id) => sources.has(id))),
+    kinds: withMotion(item),
+    light: lightOf(item),
+    category: categoryOf(item, sources.get(item.sources.find((id) => sources.has(id)))),
     isNew: Boolean(lastSeen) && !item.older && item.foundAt > lastSeen,
     draw: draw(item),
   }))
@@ -130,12 +141,15 @@ const feedItems = [
 ];
 
 // Single images out of the projects: a business card, a poster, a hero section.
-const address = (path) => (/^https?:/.test(path) ? path : `${FEED}${path}`);
+const fileOf = (part) => (part.video ?? part.image).split("?")[0].split("/").pop().replace(/[^\w.-]/g, "").slice(-60);
 const kindNames = (ids) => (ids ?? []).map((id) => kindById.get(id)?.name).filter(Boolean).join(", ");
 const parts = drawn
   .flatMap((item) => [...(item.parts ?? []), ...(item.hero?.image ? [item.hero] : [])].map((part, index) => ({
     ...part,
-    url: `${item.url.split("#")[0]}#${part.image.split("?")[0].split("/").pop().replace(/[^\w.-]/g, "").slice(-60)}`,
+    kinds: withMotion(part),
+    light: lightOf(part),
+    category: item.category,
+    url: `${item.url.split("#")[0]}#${fileOf(part)}`,
     project: item.title,
     title: item.from.roundup && part.label ? part.label : !part.kinds.length || part.kinds[0] === "hero" ? item.title : `${kindNames([part.kinds[0]])}: ${item.title}`,
     text: item.from.roundup ? item.title : part.label || item.text,
@@ -150,12 +164,41 @@ const parts = drawn
   .sort((a, b) => Math.min(timesSeen(a.url), 4) - Math.min(timesSeen(b.url), 4) || b.draw - a.draw);
 
 // Projects and single images take turns; what is left of the images follows.
+// Every few places something moves, as long as there is something.
 function mix(list, extra) {
-  const rest = spread(extra);
+  const clips = spread(extra.filter(moving));
+  const rest = spread(extra.filter((item) => !moving(item)));
   const top = list.filter((item) => item.pin).length;
-  const result = list.flatMap((item, index) => (index >= top && rest.length ? [item, rest.shift()] : [item]));
-  return [...result, ...rest];
+  const result = list.flatMap((item, index) => {
+    const single = index % 4 === 1 && clips.length ? clips.shift() : rest.shift() ?? clips.shift();
+    return index >= top && single ? [item, single] : [item];
+  });
+  return [...result, ...spread([...rest, ...clips].sort((a, b) => b.draw - a.draw))];
 }
+
+// All images of a case study in the order of the page: the slides.
+const pageOf = (item) => key(item.url.split("#")[0]);
+const slidesByPage = new Map();
+for (const item of drawn) if (item.parts?.length || item.hero?.image) slidesByPage.set(pageOf(item), [item]);
+{
+  const byUrl = new Map(parts.map((part) => [key(part.url), part]));
+  for (const item of drawn) {
+    const slides = slidesByPage.get(pageOf(item));
+    if (!slides || slides[0] !== item) continue;
+    for (const part of [...(item.hero?.image ? [item.hero] : []), ...(item.parts ?? [])]) {
+      const found = byUrl.get(key(`${item.url.split("#")[0]}#${fileOf(part)}`));
+      if (found && !slides.includes(found)) slides.push(found);
+    }
+  }
+}
+const slidesOf = (item) => {
+  const slides = slidesByPage.get(pageOf(item)) ?? [];
+  if (slides.includes(item)) return slides;
+  // Collections show an image that may be part of the case study, too.
+  const same = slides.findIndex((slide) => picture(slide) === picture(item));
+  if (same >= 0) return slides.with(same, item);
+  return [item, ...slides.slice(slides[0]?.part ? 0 : 1)];
+};
 
 // ---------- Search ----------
 
@@ -164,6 +207,7 @@ let query = "";
 
 const kindsByWord = new Map();
 for (const kind of kinds) for (const word of [fold(kind.name), ...kind.words]) kindsByWord.set(word, [...(kindsByWord.get(word) ?? []), kind.id]);
+const categoriesByWord = new Map(categories.flatMap((category) => category.words.map((word) => [word, category.id])));
 const looksByWord = new Map(looks.flatMap((look) => look.words.map((word) => [word, look])));
 const FILLERS = new Set(["and", "with", "in", "on", "the", "a", "for", "und", "mit", "auf", "im", "der", "die", "das", "fur"]);
 const flat = (text) => ` ${fold(text).replace(/[^a-z0-9]+/g, " ").trim()} `;
@@ -177,10 +221,10 @@ function tokens(text) {
     let word = "";
     for (; size > 0; size--) {
       word = words.slice(at, at + size).join(" ");
-      if (kindsByWord.has(word) || looksByWord.has(word)) break;
+      if (kindsByWord.has(word) || looksByWord.has(word) || categoriesByWord.has(word)) break;
     }
     at += Math.max(size, 1);
-    if (!FILLERS.has(word)) result.push({ word, kinds: kindsByWord.get(word), look: looksByWord.get(word) });
+    if (!FILLERS.has(word)) result.push({ word, kinds: kindsByWord.get(word), look: looksByWord.get(word), category: categoriesByWord.get(word) });
   }
   return result;
 }
@@ -210,13 +254,16 @@ function lookScore(item, rule) {
 }
 
 // How well one word fits: what the image shows, then how it looks, then what is written.
-function fits(item, { word, kinds: ids, look }) {
+function fits(item, { word, kinds: ids, look, category }) {
   const text = textsOf(item);
   let own = 0;
   if (ids?.some((id) => item.kinds?.includes(id))) own = 4;
   if (look) own = Math.max(own, lookScore(item, look) * 1.5);
+  // "Case studies" means the projects, not each of their images.
+  if (category && item.category === category) own = Math.max(own, item.part ? 0 : 4);
   if (own) return { own, score: own };
-  const known = ids || look;
+  if (category && item.category === category) return { own: 0, score: 0.5 };
+  const known = ids || look || category;
   // Known words have to stand alone ("icon", not "iconic"), others may still be half typed.
   const forms = known ? [` ${word} `, ` ${word}s `] : [word, word.length > 5 ? word.replace(/(en|es|e|n|s)$/, "") : word].map((w) => (w.length > 4 ? w : ` ${w}`));
   const has = (where) => forms.some((form) => where.includes(form));
@@ -359,60 +406,168 @@ function open(item) {
   location.hash = pathOf(item);
 }
 
-// The other images of the same case study.
-function siblings(item) {
-  if (item.from?.roundup) return null;
-  const own = item.url.split("#")[0];
-  const pictures = new Set([picture(item)]);
-  const rest = everything().filter((other) => other.url.split("#")[0] === own && !pictures.has(picture(other)) && pictures.add(picture(other)));
-  if (!rest.length) return null;
-  return el("div", { className: "siblings" }, ...rest.map((other) => {
-    const image = el("img", { alt: other.title, loading: "lazy", referrerPolicy: "no-referrer", src: other.image });
-    const node = el("button", { type: "button", title: other.title, onclick: () => open(other) }, image);
-    image.onerror = () => node.remove();
-    return node;
-  }));
+// What is known about an image, as tags that search for more of it.
+function tagsOf(item) {
+  const look = decode(item.look);
+  const seen = look && measures(look);
+  const fitting = seen ? looks.filter((rule) => Object.entries(rule.is).every(([name, [min, max]]) => seen[name] >= min && seen[name] <= max)) : [];
+  const names = [categoryById.get(item.category)?.name, ...(item.kinds ?? []).map((id) => kindById.get(id)?.name), ...fitting.slice(0, 5).map((rule) => rule.words[0])].filter(Boolean);
+  return [...new Set(names.map((name) => name.toLowerCase()))];
+}
+function searchFor(text) {
+  query = $("search").value = text;
+  rememberPlace();
+  location.hash = "#feed";
 }
 
 function focus(item) {
   const button = (className, textContent, onclick) => el("button", { type: "button", className, textContent, onclick });
-  const image = el("img", { alt: "", referrerPolicy: "no-referrer", width: item.width || 4, height: item.height || 3 });
-  image.onerror = () => { image.onerror = null; if (item.original) image.src = item.original; };
-  image.src = item.image;
-  const meta = el("p", { className: "meta" });
-  const save = button("button", "", () => salvage(item));
-  detailPaint = () => {
-    meta.replaceChildren(el("span", { textContent: describe(item) }), stamp(item) ?? "");
-    save.textContent = savedAs(item) ? "Salvaged" : "Salvage";
-    save.classList.toggle("on", Boolean(savedAs(item)));
+  const slides = slidesOf(item);
+  let current = Math.max(0, slides.indexOf(item));
+  const now = () => slides[current];
+
+  const track = el("div", { className: "track", tabIndex: 0 }, ...slides.map((slide, index) => {
+    const image = el("img", { alt: "", referrerPolicy: "no-referrer", draggable: false, loading: Math.abs(index - current) < 2 ? "eager" : "lazy" });
+    if (slide.light) image.style.backgroundImage = `url("${encodeURI(decodeURI(slide.light)).replace(/"/g, "%22")}")`;
+    image.onerror = () => { image.onerror = null; if (slide.original ?? slide.light) image.src = slide.original ?? slide.light; };
+    image.src = slide.image;
+    return el("div", { className: "slide" }, image);
+  }));
+  const count = el("span", { className: "badge" });
+  const arrow = (step, label, path) => {
+    const node = button(`arrow ${step < 0 ? "previous" : "next"}`, "", () => go(current + step));
+    node.setAttribute("aria-label", label);
+    node.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${path}" /></svg>`;
+    return node;
   };
-  detailPaint();
+  const arrows = slides.length > 1 ? [arrow(-1, "Previous image", "M10 3L5 8l5 5"), arrow(1, "Next image", "M6 3l5 5-5 5")] : [];
+  const slider = el("div", { className: "slider" }, track, ...arrows, slides.length > 1 && count);
+  const thumbs = slides.map((slide, index) => {
+    const image = el("img", { alt: slide.title, loading: "lazy", referrerPolicy: "no-referrer", src: slide.light ?? slide.image });
+    return el("button", { type: "button", title: slide.title, onclick: () => go(index) }, image);
+  });
+
+  const meta = el("p", { className: "meta" });
+  const title = el("h2");
+  const text = el("p");
+  const tags = el("div", { className: "tags" });
+  const original = el("a", { className: "button primary", target: "_blank", rel: "noopener noreferrer", textContent: "Open original" });
+  const save = button("button", "", () => salvage(now()));
   const back = button("back", "", () => (history.state?.inside ? history.back() : (location.hash = "#feed")));
   back.setAttribute("aria-label", "Back");
   back.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3L2.5 8 7 13M2.5 8h11" /></svg>';
+
+  detailPaint = () => {
+    meta.replaceChildren(el("span", { textContent: describe(now()) }), stamp(now()) ?? "");
+    save.textContent = savedAs(now()) ? "Salvaged" : "Salvage";
+    save.classList.toggle("on", Boolean(savedAs(now())));
+  };
+  const fit = () => {
+    const ratio = (now().height || 3) / (now().width || 4);
+    slider.style.height = `${Math.round(Math.min((slider.clientWidth || $("view").clientWidth) * ratio, innerHeight * 0.76))}px`;
+  };
+  const show = () => {
+    const slide = now();
+    title.textContent = slide.title;
+    text.textContent = slide.text ?? "";
+    text.hidden = !slide.text;
+    original.href = web(slide.url);
+    count.textContent = `${current + 1}/${slides.length}`;
+    tags.replaceChildren(...tagsOf(slide).map((name) => button("", name, () => searchFor(name))));
+    thumbs.forEach((thumb, index) => thumb.setAttribute("aria-current", index === current));
+    for (const [index, arrowNode] of arrows.entries()) arrowNode.disabled = index ? current === slides.length - 1 : current === 0;
+    // Only the slide in view plays.
+    [...track.children].forEach((node, index) => {
+      const film = node.querySelector("video");
+      if (index !== current) return void film?.remove();
+      if (!slides[index].video || film) return;
+      const video = el("video", { muted: true, loop: true, playsInline: true, controls: true, autoplay: !sparing(), src: slides[index].video, poster: slides[index].image });
+      video.onerror = () => video.remove();
+      node.append(video);
+    });
+    detailPaint();
+    fit();
+  };
+  const go = (index) => {
+    const target = Math.min(slides.length - 1, Math.max(0, index));
+    track.scrollTo({ left: target * track.clientWidth, behavior: still.matches ? "auto" : "smooth" });
+  };
+  track.addEventListener("scroll", () => {
+    const index = Math.round(track.scrollLeft / (track.clientWidth || 1));
+    if (index === current || !slides[index]) return;
+    current = index;
+    show();
+    // The address follows, so a link leads to this very slide.
+    history.replaceState(history.state, "", pathOf(now()));
+  }, { passive: true });
+  slideBy = (step) => go(current + step);
+  settle = () => {
+    fit();
+    track.scrollTo({ left: current * track.clientWidth, behavior: "instant" });
+  };
+  show();
+
   return el("section", { className: "focus" },
-    el("a", { className: "focus-image", href: web(item.url), target: "_blank", rel: "noopener noreferrer", title: "Open original" }, image),
+    slider,
+    slides.length > 1 && el("div", { className: "siblings" }, ...thumbs),
     el("div", { className: "focus-body" },
-      meta,
-      el("h2", { textContent: item.title }),
-      item.text && el("p", { textContent: item.text }),
-      el("div", { className: "actions" },
-        back,
-        el("a", { className: "button primary", href: web(item.url), target: "_blank", rel: "noopener noreferrer", textContent: "Open original" }),
-        save,
-        button("button", "Choose haul", () => chooseHaul(item)),
-      ),
-      siblings(item),
+      meta, title, text, tags,
+      el("div", { className: "actions" }, back, original, save, button("button", "Choose haul", () => chooseHaul(now()))),
     ),
   );
 }
+// Set by the opened page.
+let slideBy = () => {};
+let settle = () => {};
 
 const shape = (item) => Math.min(1.5, Math.max(0.5, item.height / item.width || 0.66));
+
+// Clips play while they are well in view, only a few at once and never on saved data.
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const sparing = () => still.matches || navigator.connection?.saveData;
+const AT_ONCE = matchMedia("(max-width: 560px)").matches ? 2 : 4;
+const inView = new Set();
+const stop = (frame) => {
+  frame.querySelector("video")?.remove();
+  frame.playing = false;
+};
+function play(frame) {
+  if (frame.playing) return;
+  frame.playing = true;
+  const video = el("video", { muted: true, loop: true, playsInline: true, src: frame.clip.video, disablePictureInPicture: true });
+  video.setAttribute("muted", "");
+  video.oncanplay = () => video.classList.add("ready");
+  video.onerror = () => video.remove();
+  frame.append(video);
+  video.play().catch(() => {});
+}
+function conduct() {
+  let free = AT_ONCE;
+  for (const frame of inView) {
+    if (!frame.isConnected) inView.delete(frame);
+    else if (free > 0 && (frame.clip.bytes || 0) < 15e6) free--, play(frame);
+    else stop(frame);
+  }
+}
+const clips = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) {
+    if (isIntersecting && !sparing()) inView.add(target);
+    else inView.delete(target), stop(target);
+  }
+  conduct();
+}, { threshold: 0.6 });
 
 function card(item) {
   const image = el("img", { alt: "", loading: "lazy", decoding: "async", referrerPolicy: "no-referrer", draggable: false });
   const frame = el("span", { className: "frame" }, image, item.pin && el("span", { className: "pin", textContent: item.pin }));
   frame.style.aspectRatio = `1 / ${shape(item)}`;
+  const slides = slidesOf(item);
+  if (slides.length > 1 || moving(item)) {
+    const badge = el("span", { className: "badge", textContent: slides.length > 1 ? `${slides.indexOf(item) + 1}/${slides.length}` : "" });
+    if (moving(item)) badge.insertAdjacentHTML("afterbegin", '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7-4.5z" /></svg>');
+    frame.append(badge);
+  }
+  if (item.video) clips.observe(Object.assign(frame, { clip: item }));
   const from = el("span");
   const save = el("button", { type: "button", className: "save", onclick: () => salvage(item) });
   const choose = el("button", { type: "button", className: "choose", title: "Choose haul", onclick: () => chooseHaul(item) });
@@ -435,7 +590,7 @@ function card(item) {
   cards.set(node, { item, paint });
   watcher.observe(node);
 
-  const sources = [item.image, item.original].filter(Boolean);
+  const sources = [item.light, item.image, item.original].filter(Boolean);
   image.onerror = () => {
     sources.shift();
     if (sources.length) return void (image.src = sources[0]);
@@ -459,6 +614,8 @@ let place = 0; // where the page will be scrolled to
 function grid() {
   cards.clear();
   watcher.disconnect();
+  clips.disconnect();
+  inView.clear();
   filler.disconnect();
   columns = wanted();
   const width = $("view").clientWidth / columns;
@@ -469,7 +626,7 @@ function grid() {
     // The opened image takes two columns, similar ones start right beside it.
     const { item } = head;
     const height = Math.min((2 * width * item.height) / item.width || width, innerHeight * 0.76);
-    stacks[0].height = stacks[1].height = (height + 260) / width;
+    stacks[0].height = stacks[1].height = (height + 330) / width;
     const left = el("div", { className: "opened" }, focus(item), el("div", { className: "grid" }, ...nodes.slice(0, 2)));
     board = el("div", { className: "grid" }, left, ...nodes.slice(2));
   } else {
@@ -490,6 +647,7 @@ function grid() {
   };
   fill(place + innerHeight * 3);
   $("view").replaceChildren(board, more);
+  if (head) settle();
   addMore = () => fill(scrollY + innerHeight * 5);
   filler = new IntersectionObserver(([entry]) => entry.isIntersecting && addMore(), { rootMargin: "200% 0px" });
   filler.observe(more);
@@ -498,7 +656,7 @@ addEventListener("scroll", () => addMore(), { passive: true });
 
 const empty = (text, hint) => $("view").replaceChildren(el("p", { className: "empty" }, text, el("small", { textContent: hint })));
 
-const nothing = () => empty(`Nothing found for “${query}”.`, "Try what it is (icons, posters, business cards), how it looks (dark, friendly, minimal, red) or a name.");
+const nothing = () => empty(`Nothing found for “${query}”.`, "Try what it is (icons, posters, case studies, animations), how it looks (dark, friendly, minimal, red) or a name.");
 
 function chips(options) {
   $("filters").hidden = !options.length;
@@ -608,6 +766,8 @@ const views = {
           field("Weight", el("select", { onchange: (event) => { source.weight = Number(event.target.value); changed(); } },
             ...[1, 2, 3, 4, 5].map((n) => el("option", { value: n, textContent: n, selected: n === weight })))),
           field("Items", number(source.keep ?? pack.keep ?? draft.settings.keep, 1, 100, (value) => (source.keep = value))),
+          field("Category", el("select", { onchange: (event) => { source.category = event.target.value; changed(); } },
+            ...categories.map((c) => el("option", { value: c.id, textContent: c.name, selected: c.id === (source.category ?? pack.category) })))),
           field("Package", el("select", { onchange: (event) => {
             take(source, pack);
             draft.packages.find((p) => p.id === event.target.value).sources.push(source);
@@ -687,6 +847,7 @@ function render() {
     else link.removeAttribute("aria-current");
   }
   chips([]);
+  slideBy = () => {};
   head = null;
   detailPaint = null;
   addMore = () => {};
@@ -759,6 +920,8 @@ function applyHauls(data, item, wanted) {
       dateKind: item.dateKind ?? null,
       kinds: item.kinds ?? [],
       look: item.look ?? null,
+      category: item.category ?? null,
+      ...(item.video && { video: item.video, bytes: item.bytes }),
       savedAt: new Date().toISOString(),
     });
   }
@@ -908,16 +1071,25 @@ $("search").form.addEventListener("submit", (event) => {
   $("search").blur();
 });
 addEventListener("keydown", (event) => {
+  if (/^Arrow(Left|Right)$/.test(event.key) && !/INPUT|TEXTAREA|SELECT|VIDEO/.test(document.activeElement.tagName) && !document.querySelector("dialog[open]")) slideBy(event.key === "ArrowLeft" ? -1 : 1);
   if (event.key === "/" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !document.querySelector("dialog[open]")) {
     event.preventDefault();
     $("search").focus();
   }
 });
 
+// Without a browser around it, the app needs its own way to load the feed again.
+const asApp = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+document.documentElement.classList.toggle("app", Boolean(asApp));
+if ("serviceWorker" in navigator && !LOCAL) navigator.serviceWorker.register("sw.js").catch(() => {});
+
 // The logo and "Feed" lead back to the whole feed.
 for (const link of document.querySelectorAll('.top a[href="#feed"]')) {
   link.addEventListener("click", () => {
-    if (!query) return;
+    if (!query) {
+      if (currentView() === "feed") location.reload(); // new order, newest finds
+      return;
+    }
     query = $("search").value = "";
     if (currentView() === "feed") render();
   });
@@ -938,5 +1110,6 @@ addEventListener("hashchange", () => {
   place = 0;
   scrollTo(0, y);
 });
+addEventListener("resize", () => currentView() === "item" && settle());
 addEventListener("resize", () => ["feed", "hauls", "item"].includes(currentView()) && items.length && wanted() !== columns && grid());
 render();

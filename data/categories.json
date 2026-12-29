@@ -1,0 +1,9 @@
+{
+  "categories": [
+    {"id": "case-study", "name": "Case study", "words": ["case study", "case studies", "casestudy", "casestudies", "case", "cases", "fallstudie", "fallstudien", "projekt", "projekte", "project", "projects"]},
+    {"id": "website", "name": "Website", "words": ["website", "websites", "webseite", "webseiten", "webdesign", "web design", "web"]},
+    {"id": "article", "name": "Article", "words": ["article", "articles", "artikel", "interview", "interviews", "beitrag", "beitraege", "beitrage", "blog", "insight", "insights"]},
+    {"id": "icon", "name": "Icon", "words": ["icon", "icons"]},
+    {"id": "list", "name": "List", "words": ["list", "lists", "liste", "listen", "roundup", "round up", "best of", "top 10"]}
+  ]
+}
