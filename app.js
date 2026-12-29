@@ -409,6 +409,8 @@ function chips(options) {
   }));
 }
 
+const QUIET = /unreachable|asked for a break|no entries found/; // passes by itself
+
 const views = {
   feed() {
     // Finds that already sank out of the feed are still in the hauls.
@@ -439,7 +441,7 @@ const views = {
       if (!report) return el("span", { textContent: "Waiting for the next run" });
       const failed = report.failures?.length ? `, ${report.failures.length} failed` : "";
       const held = feedItems.filter((i) => i.sources.includes(source.id)).length;
-      if (!report.ok && held && /unreachable/.test(report.error)) return el("span", { textContent: `${held} in the feed. The site did not answer last time, the next pull tries again` });
+      if (!report.ok && held && QUIET.test(report.error)) return el("span", { textContent: `${held} in the feed. Nothing new last time, the site did not answer. The next pull tries again` });
       if (!report.ok) return el("span", { className: "failed", textContent: `Failed: ${report.error}` });
       return el("span", { textContent: `${held} in the feed, ${report.found} listed on the site (${report.method})${failed}` });
     };
@@ -472,7 +474,7 @@ const views = {
         const lines = [
           total ? el("p", { textContent: `${total} new ${total === 1 ? "find" : "finds"}` }) : el("p", { className: "quiet", textContent: "Nothing new" }),
           ...run.added.map((s) => el("p", { className: "quiet", textContent: `${s.name}: ${s.titles.join(", ")}` })),
-          ...run.failed.map((s) => (/unreachable/.test(s.error) ? el("p", { className: "quiet", textContent: `${s.name}: did not answer, tried again at the next pull` }) : el("p", { className: "failed", textContent: `${s.name}: ${s.error}` }))),
+          ...run.failed.map((s) => (QUIET.test(s.error) ? el("p", { className: "quiet", textContent: `${s.name}: did not answer, tried again at the next pull` }) : el("p", { className: "failed", textContent: `${s.name}: ${s.error}` }))),
           run.sunk && el("p", { className: "quiet", textContent: `${run.sunk} sunk` }),
         ];
         const at = new Date(run.at);

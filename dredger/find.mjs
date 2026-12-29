@@ -95,7 +95,7 @@ function linksIn(html, url, match, kind) {
 }
 
 async function fromPage(source, page) {
-  const found = page ? linksIn(page.text, page.url, source.match, source.kind) : [];
+  const found = linksIn(page.text, page.url, source.match, source.kind);
   if (found.length >= 3) return { method: "links", entries: found };
   // Many studio sites build their lists with JavaScript.
   const rendered = linksIn(await renderHtml(source.url), source.url, source.match, source.kind);
@@ -159,31 +159,22 @@ export async function findEntries(source) {
     return { method: "feed", entries: parseFeed(text, url).map((entry) => (source.kind ? { ...entry, listed: true } : entry)) };
   }
 
-  let problem = null;
-  const page = await getText(source.url).catch((error) => {
-    if (/robots/.test(error.message)) throw error;
-    problem = error;
-    return null;
-  });
-  if (page && looksLikeFeed(page.text)) return { method: "feed", entries: parseFeed(page.text, page.url) };
+  const page = await getText(source.url); // a site that says no is not asked again through the browser
+  if (looksLikeFeed(page.text)) return { method: "feed", entries: parseFeed(page.text, page.url) };
 
   if (source.type === "site") {
-    if (page) {
-      const $ = cheerio.load(page.text);
-      const feeds = $('link[rel~="alternate"][type*="rss"],link[rel~="alternate"][type*="atom"]').toArray()
-        .filter((l) => !/comments/i.test(`${$(l).attr("title")} ${$(l).attr("href")}`));
-      for (const link of feeds) {
-        const address = normalize($(link).attr("href"), page.url)?.href;
-        const feed = address && (await getText(address).catch(() => null));
-        const entries = feed && looksLikeFeed(feed.text) ? parseFeed(feed.text, feed.url) : [];
-        if (entries.length) return { method: "feed", entries };
-      }
+    const $ = cheerio.load(page.text);
+    const feeds = $('link[rel~="alternate"][type*="rss"],link[rel~="alternate"][type*="atom"]').toArray()
+      .filter((l) => !/comments/i.test(`${$(l).attr("title")} ${$(l).attr("href")}`));
+    for (const link of feeds) {
+      const address = normalize($(link).attr("href"), page.url)?.href;
+      const feed = address && (await getText(address).catch(() => null));
+      const entries = feed && looksLikeFeed(feed.text) ? parseFeed(feed.text, feed.url) : [];
+      if (entries.length) return { method: "feed", entries };
     }
     const sitemap = await fromSitemap(source);
     if (sitemap) return sitemap;
   }
 
-  const result = await fromPage(source, page);
-  if (!result.entries.length && problem) throw problem; // say why, not only that nothing was found
-  return result;
+  return fromPage(source, page);
 }

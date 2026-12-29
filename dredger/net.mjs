@@ -48,6 +48,21 @@ export async function assertAllowed(url) {
   if (rules.isAllowed(url, AGENT) === false) throw new Error("blocked by robots.txt");
 }
 
+// Pages of one site are read one after the other, with a pause. A site that asks
+// for a break (429) gets it: nothing more is read from it in this run.
+const GAP = 1500;
+const lines = new Map();
+const resting = new Set();
+function inLine(url, read) {
+  const { hostname } = new URL(url);
+  const turn = (lines.get(hostname) ?? Promise.resolve()).then(() => {
+    if (resting.has(hostname)) throw Object.assign(new Error(`${hostname} asked for a break`), { unreachable: true });
+    return read();
+  });
+  lines.set(hostname, turn.catch(() => {}).then(() => new Promise((done) => setTimeout(done, resting.has(hostname) ? 0 : GAP))));
+  return turn;
+}
+
 const pages = new Map();
 export function getPage(url) {
   const address = url.split("#")[0];
@@ -57,7 +72,13 @@ export function getPage(url) {
 
 export async function getText(url) {
   await assertAllowed(url);
-  const res = await request(url, "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+  const res = await inLine(url, async () => {
+    const answer = await request(url, "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+    if (answer.status !== 429) return answer;
+    const { hostname } = new URL(url);
+    resting.add(hostname);
+    throw Object.assign(new Error(`${hostname} asked for a break`), { unreachable: true });
+  });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return { text: await res.text(), url: res.url, modified: res.headers.get("last-modified") };
 }

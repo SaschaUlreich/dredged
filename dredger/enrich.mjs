@@ -168,8 +168,10 @@ export async function enrich(entry, taken = new Set()) {
   }
 
   if (!cover) {
+    // Only pages that may be read are photographed.
+    if (pageError) throw Object.assign(new Error(`no image: ${pageError.message}`), { unreachable: Boolean(pageError.unreachable) });
     const shot = await screenshot(entry.url).catch((error) => {
-      throw Object.assign(new Error(`no image: ${pageError?.message ?? error.message}`), { unreachable: Boolean(pageError?.unreachable) });
+      throw new Error(`no image: ${error.message}`);
     });
     cover = { shot: shot.data, width: shot.width, height: shot.height };
   }
