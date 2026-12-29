@@ -33,7 +33,7 @@ function fileWords(url) {
   );
 }
 
-export const imageKey = (url) => url.split("?")[0].replace(/-\d+x\d+(?=\.\w+$)/, "").replace(/-scaled(?=\.\w+$)/, "");
+export const imageKey = (url) => (/[?&]url=/.test(url) ? url : url.split("?")[0]).replace(/-\d+x\d+(?=\.\w+$)/, "").replace(/-scaled(?=\.\w+$)/, "");
 
 // The biggest version an <img> or <source> offers.
 export function bestSource(node, base) {

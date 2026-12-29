@@ -39,15 +39,8 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 .top nav a:hover { color: var(--ink); }
 .top nav a[aria-current] { color: var(--ink); border-color: var(--ink); }
 
-.bar { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 40px; margin: 8px 0 20px; padding: 0 var(--edge); }
-.filters { display: flex; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.kinds { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: -8px 0 18px; padding: 0 var(--edge); }
-.kinds button { padding: 4px 0; background: none; border: 0; border-bottom: var(--stroke) solid transparent; font-size: 14px; font-weight: 550; color: var(--soft); white-space: nowrap; }
-.kinds button:hover { color: var(--ink); }
-.kinds button[aria-pressed="true"] { color: var(--ink); border-color: var(--ink); }
-.kinds small { margin-left: 4px; font-size: 11px; font-weight: 450; font-variant-numeric: tabular-nums; }
-.pulled { flex: none; margin-left: auto; color: var(--soft); font-size: 13px; }
-.pulled:hover { color: var(--ink); text-decoration: underline; }
+.filters { display: flex; gap: 8px; margin: 0 0 16px; padding: 0 var(--edge); overflow-x: auto; scrollbar-width: none; }
+.pulled { margin: 0 0 16px; color: var(--soft); }
 .filters button { flex: none; padding: 7px 14px; background: none; border: var(--stroke) solid var(--line); border-radius: 99px; }
 .filters button:hover { border-color: var(--ink); }
 .filters button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--ground); }
@@ -94,11 +87,16 @@ main { padding: 0 var(--edge) 64px; }
 
 dialog { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; border: 0; border-radius: 14px; color: inherit; background: var(--ground); overflow-y: auto; }
 dialog::backdrop { background: rgb(16 28 30 / 0.6); }
-dialog img { display: block; width: 100%; max-height: 62dvh; object-fit: contain; background: var(--water); }
 dialog .close { position: absolute; top: 12px; right: 12px; padding: 10px; line-height: 0; background: var(--ground); border: 0; border-radius: 99px; }
-.detail-body { padding: 20px 24px 24px; }
-.detail-body h2 { margin: 4px 0 8px; font-size: 24px; line-height: 1.2; letter-spacing: -0.02em; text-wrap: balance; }
-.detail-body p:not(.meta) { margin: 0; max-width: 62ch; }
+.focus { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(280px, 1fr); gap: 32px; align-items: start; }
+.focus-image { display: flex; justify-content: center; background: var(--water); border-radius: var(--radius); overflow: hidden; }
+.focus-image img { display: block; width: 100%; height: auto; max-height: 76dvh; object-fit: contain; }
+.focus-body h2 { margin: 4px 0 8px; font-size: 26px; line-height: 1.2; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere; }
+.focus-body p:not(.meta) { margin: 0; max-width: 62ch; }
+.focus-body .meta { margin-top: 20px; font-size: 13px; }
+.back { padding: 10px; line-height: 0; background: var(--ground); border: var(--stroke) solid var(--line); border-radius: 99px; }
+.back:hover { border-color: var(--ink); }
+.similar { margin: 36px 0 12px; font-size: 20px; letter-spacing: -0.01em; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
 .button { padding: 11px 18px; background: none; border: var(--stroke) solid var(--line); border-radius: var(--radius); font-weight: 600; }
 .button:hover { border-color: var(--ink); }
@@ -137,6 +135,15 @@ dialog .close { position: absolute; top: 12px; right: 12px; padding: 10px; line-
 @keyframes rise { from { scale: 0.4; opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .hold button { animation: none; transition: none; } }
 
+@media (max-width: 860px) {
+  .focus { grid-template-columns: 1fr; gap: 12px; }
+  .focus-image img { max-height: 70dvh; }
+  .focus-body .back { display: none; }
+  .focus-body .meta { margin-top: 0; }
+  .focus-body h2 { font-size: 22px; }
+  .similar { margin-top: 28px; }
+}
+
 @media (max-width: 560px) {
   :root { --gap: 6px; }
   .card .title { font-size: 13px; }
@@ -145,9 +152,5 @@ dialog .close { position: absolute; top: 12px; right: 12px; padding: 10px; line-
   .top nav { gap: 14px; }
   .search { grid-column: 1 / -1; grid-row: 2; }
   .search input { font-size: 16px; }
-  .bar { flex-wrap: wrap; gap: 8px; }
-  .filters { flex: 1 0 100%; }
-  .pulled { margin-left: 0; }
-  .kinds { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-top: -4px; }
   .sheet { width: 100%; max-width: none; margin: auto 0 0; border-radius: 14px 14px 0 0; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
 }

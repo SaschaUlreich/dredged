@@ -238,6 +238,27 @@
           "keep": 14
         }
       ]
+    },
+    {
+      "id": "icons",
+      "name": "Icons",
+      "weight": 2,
+      "sources": [
+        {
+          "id": "ios-icon-gallery",
+          "name": "iOS Icon Gallery",
+          "url": "https://www.iosicongallery.com/feed.xml",
+          "type": "feed",
+          "kind": "icon"
+        },
+        {
+          "id": "macos-icon-gallery",
+          "name": "macOS Icon Gallery",
+          "url": "https://www.macosicongallery.com/feed.xml",
+          "type": "feed",
+          "kind": "icon"
+        }
+      ]
     }
   ]
 }

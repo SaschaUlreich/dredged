@@ -1,11 +1,16 @@
+import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
 import robotsParser from "robots-parser";
+
+// Node gives every address of a site only 250 ms to answer, too short for some (ETIMEDOUT).
+setDefaultAutoSelectFamilyAttemptTimeout(5000);
 
 const AGENT = "DredgedBot";
 const USER_AGENT = `Mozilla/5.0 (compatible; ${AGENT}/0.1; +https://github.com/SaschaUlreich/dredged)`;
 const TIMEOUT = 25_000;
+const PAUSES = [4_000, 15_000]; // before the second and the third try
 const robots = new Map();
 
-async function request(url, accept, retry = true, extra = {}) {
+async function request(url, accept, tries = PAUSES.length, extra = {}) {
   try {
     return await fetch(url, {
       headers: { "user-agent": USER_AGENT, accept, "accept-language": "en,de;q=0.8", ...extra },
@@ -13,9 +18,9 @@ async function request(url, accept, retry = true, extra = {}) {
       redirect: "follow",
     });
   } catch (error) {
-    if (retry) {
-      await new Promise((done) => setTimeout(done, 4000));
-      return request(url, accept, false, extra);
+    if (tries) {
+      await new Promise((done) => setTimeout(done, PAUSES[PAUSES.length - tries]));
+      return request(url, accept, tries - 1, extra);
     }
     const reason = error.name === "TimeoutError" ? "no answer" : error.cause?.code || error.cause?.message || error.message;
     throw Object.assign(new Error(`${new URL(url).hostname} unreachable (${reason})`), { unreachable: true });
@@ -58,14 +63,14 @@ export async function getText(url) {
 }
 
 export async function getImage(url) {
-  const res = await request(url, "image/avif,image/webp,image/*,*/*;q=0.8");
+  const res = await request(url, "image/avif,image/webp,image/*,*/*;q=0.8", 1);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return Buffer.from(await res.arrayBuffer());
 }
 
 // The first part of an image is enough to know its size.
 export async function getImageHead(url, limit = 96 * 1024) {
-  const res = await request(url, "image/webp,image/*,*/*;q=0.8", false, { range: `bytes=0-${limit - 1}` });
+  const res = await request(url, "image/webp,image/*,*/*;q=0.8", 0, { range: `bytes=0-${limit - 1}` });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const chunks = [];
   let size = 0;

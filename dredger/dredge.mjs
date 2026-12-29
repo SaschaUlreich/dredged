@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { closeBrowser, heroShot } from "./browser.mjs";
 import { enrich } from "./enrich.mjs";
 import { findEntries } from "./find.mjs";
+import { getImage } from "./net.mjs";
+import { measure } from "./look.mjs";
 import { imageKey } from "./parts.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -17,7 +19,8 @@ const LOG_LENGTH = 80; // about ten days of runs
 const HERO_RULES = 2; // raise it to photograph all hero sections again
 const HERO_MINUTES = 8; // the rest follows in the next run
 const HEROES_PER_RUN = 60;
-const RULES = 9; // raise it when covers, texts or dates are picked differently: items are then read again
+const LOOK_MINUTES = 8; // for measuring colours and shapes, the rest follows in the next run
+const RULES = 10; // raise it when covers, texts or dates are picked differently: items are then read again
 const rulesOf = (source) => (source.hero ? RULES + 0.1 : RULES); // .1: link to the real website
 const now = Date.now();
 
@@ -46,6 +49,8 @@ await mkdir(join(OUT, "shots"), { recursive: true });
 const sources = packages.flatMap((pack) => pack.sources.map((source) => ({ ...source, keep: source.keep ?? pack.keep ?? KEEP, package: pack.id })));
 const known = new Set(sources.map((s) => s.id));
 const items = new Map();
+const looks = new Map(); // by image, so every image is measured only once
+for (const item of previous.items) for (const it of [item, item.hero, ...(item.parts ?? [])]) if (it?.look) looks.set(it.image, it.look);
 for (const item of previous.items) {
   item.sources = item.sources.filter((id) => known.has(id));
   item.pin = null;
@@ -59,6 +64,7 @@ async function read(entry, source, id) {
   if (shot) {
     details.image = `shots/${id}.webp`;
     await writeFile(join(OUT, details.image), shot);
+    looks.delete(details.image);
   }
   if (source.kind) details.kinds = [source.kind];
   // Without its page the single images are missing, so it is read again next time.
@@ -174,6 +180,7 @@ await Promise.all([1, 2, 3, 4].map(async () => {
       const shot = await heroShot(item.visit);
       const image = `shots/${item.id}-hero.webp`;
       await writeFile(join(OUT, image), shot.data);
+      looks.delete(image);
       item.hero = { image, kinds: ["hero"], label: "", width: shot.width, height: shot.height };
       taken++;
     } catch (error) {
@@ -210,6 +217,23 @@ for (const group of owners.values()) {
     if (best === 0 || fit[index] < best || fit.indexOf(best) !== index) item.parts = item.parts.filter((p) => p !== part);
   });
 }
+
+// Colours and shapes of every image, for similar things and words such as "dark".
+const pictures = kept.flatMap((item) => [item, item.hero, ...(item.parts ?? [])]).filter((it) => it?.image);
+for (const it of pictures) it.look = looks.get(it.image) ?? null;
+const unmeasured = pictures.filter((it) => !it.look);
+const lookEnd = Date.now() + LOOK_MINUTES * 60_000;
+let measured = 0;
+await Promise.all(Array.from({ length: 8 }, async () => {
+  for (let it = unmeasured.shift(); it && Date.now() < lookEnd; it = unmeasured.shift()) {
+    try {
+      it.look = looks.get(it.image) ?? (await measure(/^https?:/.test(it.image) ? await getImage(it.image) : await readFile(join(OUT, it.image))));
+      looks.set(it.image, it.look);
+      measured++;
+    } catch { /* tried again in the next run */ }
+  }
+}));
+console.log(`${measured} images measured, ${pictures.filter((it) => !it.look).length} without colours and shapes`);
 
 const shots = new Set(kept.flatMap((item) => [item.image, item.hero?.image]));
 for (const file of await readdir(join(OUT, "shots"))) {

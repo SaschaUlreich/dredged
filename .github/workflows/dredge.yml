@@ -9,6 +9,7 @@ on:
       - data/sources.json
       - dredger/**
       - data/kinds.json
+      - look.js
       - extension/links.js
       - .github/workflows/dredge.yml
   workflow_dispatch:
@@ -23,7 +24,7 @@ concurrency:
 jobs:
   dredge:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
 

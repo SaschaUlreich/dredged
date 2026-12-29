@@ -1,0 +1,29 @@
+{
+  "looks": [
+    {"id": "dark", "words": ["dark", "dunkel", "dunkle", "dunkler", "dunkles", "night", "dark mode", "duester", "duster"], "is": {"light": [0, 0.4]}, "more": {"light": -1}},
+    {"id": "light", "words": ["light", "bright", "hell", "helle", "heller", "helles", "airy", "luftig"], "is": {"light": [0.82, 1]}, "more": {"light": 1}},
+    {"id": "colourful", "words": ["colourful", "colorful", "bunt", "bunte", "bunter", "farbenfroh", "multicolour", "multicolor"], "is": {"chroma": [0.4, 1], "neutral": [0, 0.5]}, "more": {"chroma": 1}},
+    {"id": "neon", "words": ["neon", "vivid", "knallig", "grell", "loud", "laut", "bold"], "is": {"vivid": [0.45, 1]}, "more": {"vivid": 1}},
+    {"id": "pastel", "words": ["pastel", "pastell", "soft", "sanft", "zart"], "is": {"light": [0.78, 1], "chroma": [0.12, 0.42], "vivid": [0, 0.12], "neutral": [0, 0.6]}, "more": {"chroma": 1, "light": 1}},
+    {"id": "monochrome", "words": ["monochrome", "monochrom", "black and white", "black white", "schwarzweiss", "schwarz weiss", "grayscale", "greyscale"], "is": {"neutral": [0.96, 1], "chroma": [0, 0.06]}, "more": {"contrast": 1}},
+    {"id": "minimal", "words": ["minimal", "minimalist", "minimalistic", "minimalistisch", "clean", "calm", "ruhig", "simple", "schlicht", "reduced", "reduziert"], "is": {"busy": [0, 0.12]}, "more": {"busy": -1}},
+    {"id": "busy", "words": ["busy", "detailed", "detailliert", "wild", "chaotic", "chaotisch", "dense", "voll"], "is": {"busy": [0.5, 1]}, "more": {"busy": 1}},
+    {"id": "warm", "words": ["warm", "warme", "warmer", "cosy", "cozy", "gemuetlich", "gemutlich"], "is": {"warm": [0.55, 1]}, "more": {"warm": 1}},
+    {"id": "cool", "words": ["cool", "cold", "kalt", "kalte", "kuehl", "kuhl", "kuhle"], "is": {"cool": [0.4, 1]}, "more": {"cool": 1}},
+    {"id": "friendly", "words": ["friendly", "freundlich", "freundliche", "happy", "froehlich", "frohlich", "playful", "verspielt", "cheerful", "joyful"], "is": {"light": [0.62, 1], "chroma": [0.25, 1], "black": [0, 0.15]}, "more": {"chroma": 1, "light": 1, "black": -1}},
+    {"id": "elegant", "words": ["elegant", "edel", "luxury", "luxurious", "luxurioes", "luxus", "premium", "serious", "serioes", "serios"], "is": {"busy": [0, 0.2], "vivid": [0, 0.04], "chroma": [0, 0.22]}, "more": {"busy": -1, "chroma": -0.5}},
+    {"id": "black", "words": ["black", "schwarz", "schwarze"], "is": {"black": [0.35, 1]}, "more": {"black": 1}},
+    {"id": "white", "words": ["white", "weiss", "weisse"], "is": {"white": [0.4, 1]}, "more": {"white": 1}},
+    {"id": "grey", "words": ["grey", "gray", "grau", "graue"], "is": {"grey": [0.4, 1]}, "more": {"grey": 1}},
+    {"id": "red", "words": ["red", "rot", "rote", "roter", "rotes"], "is": {"red": [0.15, 1]}, "more": {"red": 1}},
+    {"id": "orange", "words": ["orange"], "is": {"orange": [0.15, 1]}, "more": {"orange": 1}},
+    {"id": "yellow", "words": ["yellow", "gelb", "gelbe", "gelber"], "is": {"yellow": [0.15, 1]}, "more": {"yellow": 1}},
+    {"id": "green", "words": ["green", "gruen", "gruene", "grun", "grune"], "is": {"green": [0.15, 1]}, "more": {"green": 1}},
+    {"id": "teal", "words": ["teal", "turquoise", "tuerkis", "turkis", "mint", "cyan"], "is": {"teal": [0.15, 1]}, "more": {"teal": 1}},
+    {"id": "blue", "words": ["blue", "blau", "blaue", "blauer"], "is": {"blue": [0.15, 1]}, "more": {"blue": 1}},
+    {"id": "purple", "words": ["purple", "violet", "lila", "violett"], "is": {"purple": [0.12, 1]}, "more": {"purple": 1}},
+    {"id": "pink", "words": ["pink", "rosa", "magenta"], "is": {"pink": [0.12, 1]}, "more": {"pink": 1}},
+    {"id": "brown", "words": ["brown", "braun", "braune"], "is": {"brown": [0.2, 1]}, "more": {"brown": 1}},
+    {"id": "beige", "words": ["beige", "cream", "creme", "sand"], "is": {"beige": [0.25, 1]}, "more": {"beige": 1}}
+  ]
+}

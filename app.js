@@ -1,4 +1,5 @@
 import { Repo } from "./extension/github.js?v=325d831a";
+import { decode, distance, measures } from "./look.js?v=ba9daec4";
 import { holdMenu } from "./touch.js?v=bb3cb820";
 
 const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -32,17 +33,18 @@ const connect = (token) => new Repo({ token, repo: "SaschaUlreich/dredged", bran
 let repo = store.get("dredged:token") ? connect(store.get("dredged:token")) : null;
 const readHauls = () => (repo ? repo.read("data/hauls.json").catch(() => get(`${MAIN}data/hauls.json`)) : get(`${MAIN}data/hauls.json`));
 
-const [feed, firstHauls, config, { kinds }] = await Promise.all([
+const [feed, firstHauls, config, { kinds }, { looks }] = await Promise.all([
   get(`${FEED}feed.json`).catch(() => ({ items: [], sources: {}, missing: true })),
   readHauls().catch(() => ({ hauls: [], items: [] })),
   get(`${MAIN}data/sources.json`).catch(() => ({ packages: [] })),
   get(`${MAIN}data/kinds.json`).catch(() => ({ kinds: [] })),
+  get(`${MAIN}data/looks.json`).catch(() => ({ looks: [] })),
 ]);
 
 const packages = new Map(config.packages.map((p) => [p.id, p]));
 const sources = new Map(config.packages.flatMap((p) => p.sources.map((s) => [s.id, { ...s, package: p }])));
 const kindById = new Map(kinds.map((kind) => [kind.id, kind]));
-const filter = { feed: "", hauls: "", kind: "" };
+let haulFilter = "";
 
 const key = (url) => url.replace(/^https?:\/\/(www\.)?/, "").replace(/[/#]+$/, "");
 let saved = { hauls: [], items: [] };
@@ -157,28 +159,117 @@ function mix(list, extra) {
 const fold = (text) => (text ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").toLowerCase();
 let query = "";
 
-// Every word has to appear somewhere; hits in the title come first.
-function search(list) {
-  const words = fold(query).split(/\s+/).filter(Boolean);
-  if (!words.length) return list;
-  const inTitle = (item) => words.every((word) => fold(item.title).includes(word));
-  const kindText = (item) => fold((item.kinds ?? []).flatMap((id) => [kindById.get(id)?.name, ...(kindById.get(id)?.words ?? [])]).join(" | "));
-  // "Visitenkarten" also finds "Visitenkarte" and the other way round.
-  const forms = (word) => [word, word.length > 5 ? word.replace(/(en|es|e|n|s)$/, "") : word];
-  const isKind = (item) => words.every((word) => forms(word).some((form) => kindText(item).includes(form)));
-  return list
-    .filter((item) => {
-      const kind = kindText(item);
-      // Single images need a word about themselves, otherwise a project would flood the results.
-      if (item.part && !words.some((word) => forms(word).some((form) => `${kind} ${fold(item.label)}`.includes(form)))) return false;
-      const names = [item.site, ...(item.hauls ?? []).map((id) => haulNames.get(id)), ...(item.sources ?? []).flatMap((id) => [sources.get(id)?.name, sources.get(id)?.package.name])];
-      const text = `${fold([item.title, item.text, item.url, ...names].join(" "))} ${kind}`;
-      return words.every((word) => forms(word).some((form) => text.includes(form)));
-    })
-    .sort((a, b) => isKind(b) - isKind(a) || inTitle(b) - inTitle(a))
-    .slice(0, 400);
+const kindsByWord = new Map();
+for (const kind of kinds) for (const word of [fold(kind.name), ...kind.words]) kindsByWord.set(word, [...(kindsByWord.get(word) ?? []), kind.id]);
+const looksByWord = new Map(looks.flatMap((look) => look.words.map((word) => [word, look])));
+const FILLERS = new Set(["and", "with", "in", "on", "the", "a", "for", "und", "mit", "auf", "im", "der", "die", "das", "fur"]);
+const flat = (text) => ` ${fold(text).replace(/[^a-z0-9]+/g, " ").trim()} `;
+
+// "dark business cards" becomes "dark" and "business cards": the longest known words first.
+function tokens(text) {
+  const words = flat(text).split(" ").filter(Boolean);
+  const result = [];
+  for (let at = 0; at < words.length; ) {
+    let size = Math.min(3, words.length - at);
+    let word = "";
+    for (; size > 0; size--) {
+      word = words.slice(at, at + size).join(" ");
+      if (kindsByWord.has(word) || looksByWord.has(word)) break;
+    }
+    at += Math.max(size, 1);
+    if (!FILLERS.has(word)) result.push({ word, kinds: kindsByWord.get(word), look: looksByWord.get(word) });
+  }
+  return result;
 }
 
+const texts = new WeakMap();
+function textsOf(item) {
+  if (!texts.has(item)) {
+    const names = [item.site, ...(item.sources ?? []).flatMap((id) => [sources.get(id)?.name, sources.get(id)?.package.name])];
+    texts.set(item, {
+      title: flat(item.title),
+      label: flat(item.label),
+      kind: flat((item.kinds ?? []).flatMap((id) => [kindById.get(id)?.name, ...(kindById.get(id)?.words ?? [])]).join(" ")),
+      all: flat([item.title, item.text, item.url.split("#")[0], ...names].join(" ")),
+    });
+  }
+  return texts.get(item);
+}
+
+function lookScore(item, rule) {
+  const look = decode(item.look);
+  if (!look) return 0;
+  const seen = measures(look);
+  if (!Object.entries(rule.is).every(([name, [min, max]]) => seen[name] >= min && seen[name] <= max)) return 0;
+  const more = Object.entries(rule.more);
+  const strength = more.reduce((sum, [name, weight]) => sum + (weight > 0 ? seen[name] : 1 - seen[name]) * Math.abs(weight), 0);
+  return 1 + strength / more.reduce((sum, [, weight]) => sum + Math.abs(weight), 0);
+}
+
+// How well one word fits: what the image shows, then how it looks, then what is written.
+function fits(item, { word, kinds: ids, look }) {
+  const text = textsOf(item);
+  let own = 0;
+  if (ids?.some((id) => item.kinds?.includes(id))) own = 4;
+  if (look) own = Math.max(own, lookScore(item, look) * 1.5);
+  if (own) return { own, score: own };
+  const known = ids || look;
+  // Known words have to stand alone ("icon", not "iconic"), others may still be half typed.
+  const forms = known ? [` ${word} `, ` ${word}s `] : [word, word.length > 5 ? word.replace(/(en|es|e|n|s)$/, "") : word].map((w) => (w.length > 4 ? w : ` ${w}`));
+  const has = (where) => forms.some((form) => where.includes(form));
+  if (!known && has(text.kind)) return { own: 3, score: 3 };
+  if (has(text.label)) return { own: 2, score: 2 };
+  if (has(text.title)) return { own: 0, score: 1.5 };
+  const hauls = flat((item.hauls ?? []).map((id) => haulNames.get(id)).join(" "));
+  return { own: 0, score: has(text.all) || has(hauls) ? 0.5 : 0 };
+}
+
+// Every word has to fit. The order of the feed decides between equally good hits.
+function search(list) {
+  const words = tokens(query);
+  if (!words.length) return list;
+  return list
+    .flatMap((item) => {
+      const hits = words.map((word) => fits(item, word));
+      if (hits.some((hit) => !hit.score)) return [];
+      // Single images need a word about themselves, otherwise a project would flood the results.
+      if (item.part && !hits.some((hit) => hit.own)) return [];
+      return [{ item, score: Math.round(hits.reduce((sum, hit) => sum + hit.score, 0) * 5) }];
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 400)
+    .map(({ item }) => item);
+}
+
+// ---------- Similar ----------
+
+const project = (item) => key(item.url.split("#")[0]);
+const picture = (item) => (/[?&]url=/.test(item.image) ? item.image : item.image.split("?")[0]);
+// Websites belong together, just like business cards.
+const family = (item) => item.kinds?.[0] ?? (item.from?.hero ? "hero" : null);
+const everything = () => {
+  const inFeed = new Set([...feedItems, ...parts].map((item) => key(item.url)));
+  return [...feedItems, ...parts, ...saved.items.filter((item) => !inFeed.has(key(item.url)))];
+};
+
+function similar(item) {
+  const look = decode(item.look);
+  const mine = family(item);
+  const closest = new Map(); // the best image of every project
+  for (const other of everything()) {
+    if (project(other) === project(item) || picture(other) === picture(item)) continue;
+    const theirs = decode(other.look);
+    if (look && !theirs) continue;
+    const far = (look ? distance(look, theirs) : 0.5 + Math.random() / 10) - (mine && mine === family(other) ? 0.12 : 0);
+    if (!(closest.get(project(other))?.far <= far)) closest.set(project(other), { item: other, far });
+  }
+  const pictures = new Set();
+  return [...closest.values()]
+    .sort((a, b) => a.far - b.far)
+    .filter(({ item: other }) => !pictures.has(picture(other)) && pictures.add(picture(other)))
+    .slice(0, 60)
+    .map(({ item: other }) => other);
+}
 
 function sinks(item) {
   if (!item.sinksAt) return "";
@@ -206,25 +297,46 @@ const describe = (item) =>
   [item.isNew && "New", item.kinds?.length && !item.part && kindNames(item.kinds), item.from ? item.from.name : item.site, item.from && savedAs(item) ? "salvaged" : item.from && sinks(item)].filter(Boolean).join(" · ");
 
 let detailPaint = null;
+const pathOf = (item) => `#item/${encodeURIComponent(key(item.url))}`;
 
+// Remembers the place in the feed, so going back does not start at the top.
+const rememberPlace = () => history.replaceState({ ...history.state, y: scrollY }, "");
 function open(item) {
-  $("detail-image").src = item.image;
-  $("detail-title").textContent = item.title;
-  $("detail-text").textContent = item.text;
-  $("detail-link").href = web(item.url);
-  const paint = () => {
-    $("detail-meta").replaceChildren(el("span", { textContent: describe(item) }), stamp(item) ?? "");
-    $("detail-salvage").textContent = savedAs(item) ? "Salvaged" : "Salvage";
-    $("detail-salvage").classList.toggle("on", Boolean(savedAs(item)));
-  };
-  paint();
-  detailPaint = paint;
-  $("detail-salvage").onclick = () => salvage(item);
-  $("detail-haul").onclick = () => chooseHaul(item);
-  $("detail").showModal();
+  rememberPlace();
+  location.hash = pathOf(item);
 }
-$("detail").querySelector(".close").onclick = () => $("detail").close();
-$("detail").addEventListener("click", (event) => event.target === $("detail") && $("detail").close());
+
+function focus(item) {
+  const button = (className, textContent, onclick) => el("button", { type: "button", className, textContent, onclick });
+  const image = el("img", { alt: "", referrerPolicy: "no-referrer", width: item.width || 4, height: item.height || 3 });
+  image.onerror = () => { image.onerror = null; if (item.original) image.src = item.original; };
+  image.src = item.image;
+  const meta = el("p", { className: "meta" });
+  const save = button("button", "", () => salvage(item));
+  detailPaint = () => {
+    meta.replaceChildren(el("span", { textContent: describe(item) }), stamp(item) ?? "");
+    save.textContent = savedAs(item) ? "Salvaged" : "Salvage";
+    save.classList.toggle("on", Boolean(savedAs(item)));
+  };
+  detailPaint();
+  const back = button("back", "", () => (history.state?.inside ? history.back() : (location.hash = "#feed")));
+  back.setAttribute("aria-label", "Back");
+  back.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3L2.5 8 7 13M2.5 8h11" /></svg>';
+  return el("section", { className: "focus" },
+    el("a", { className: "focus-image", href: web(item.url), target: "_blank", rel: "noopener noreferrer", title: "Open original" }, image),
+    el("div", { className: "focus-body" },
+      back,
+      meta,
+      el("h2", { textContent: item.title }),
+      item.text && el("p", { textContent: item.text }),
+      el("div", { className: "actions" },
+        el("a", { className: "button primary", href: web(item.url), target: "_blank", rel: "noopener noreferrer", textContent: "Open original" }),
+        save,
+        button("button", "Choose haul", () => chooseHaul(item)),
+      ),
+    ),
+  );
+}
 
 const shape = (item) => Math.min(1.5, Math.max(0.5, item.height / item.width || 0.66));
 
@@ -267,6 +379,7 @@ function card(item) {
 }
 
 let items = [];
+let head = null; // stands above the grid
 let columns = 0;
 const wanted = () => Math.max(2, Math.min(5, Math.floor(document.documentElement.clientWidth / 300)));
 
@@ -280,73 +393,54 @@ function grid() {
     stack.node.append(card(item));
     stack.height += shape(item) + 0.35;
   }
-  $("view").replaceChildren(el("div", { className: "grid" }, ...stacks.map((s) => s.node)));
+  $("view").replaceChildren(...[head, el("div", { className: "grid" }, ...stacks.map((s) => s.node))].filter(Boolean));
 }
 
 const empty = (text, hint) => $("view").replaceChildren(el("p", { className: "empty" }, text, el("small", { textContent: hint })));
 
-const nothing = () => empty(query ? `Nothing found for “${query}”.` : "Nothing here with these filters.", "Search covers titles, descriptions, sources and hauls.");
+const nothing = () => empty(`Nothing found for “${query}”.`, "Try what it is (icons, posters, business cards), how it looks (dark, friendly, minimal, red) or a name.");
 
-function kindFilter(show) {
-  const count = new Map();
-  if (show) for (const item of [...parts, ...feedItems]) for (const id of item.kinds ?? []) count.set(id, (count.get(id) ?? 0) + 1);
-  const shown = kinds.filter((kind) => (count.get(kind.id) ?? 0) >= 3 || filter.kind === kind.id);
-  $("kinds").hidden = !shown.length;
-  $("kinds").replaceChildren(...shown.map((kind) => {
-    const button = el("button", { type: "button", onclick: () => ((filter.kind = filter.kind === kind.id ? "" : kind.id), render()) }, kind.name, el("small", { textContent: count.get(kind.id) }));
-    button.setAttribute("aria-pressed", filter.kind === kind.id);
+function chips(options) {
+  $("filters").hidden = !options.length;
+  $("filters").replaceChildren(...(options.length ? [{ id: "", name: "All" }, ...options] : []).map(({ id, name }) => {
+    const button = el("button", { type: "button", textContent: name, onclick: () => ((haulFilter = id), render()) });
+    button.setAttribute("aria-pressed", haulFilter === id);
     return button;
   }));
 }
 
-function filters(view, options) {
-  kindFilter(view === "feed");
-  $("filters").replaceChildren(
-    ...(options.length ? [{ id: "", name: "All" }, ...options] : []).map(({ id, name }) => {
-      const button = el("button", { type: "button", textContent: name, onclick: () => ((filter[view] = id), render()) });
-      button.setAttribute("aria-pressed", filter[view] === id);
-      return button;
-    }),
-  );
-}
-
 const views = {
   feed() {
-    filters("feed", [...packages.values()].filter((p) => feedItems.some((i) => i.sources.some((id) => sources.get(id)?.package === p))));
-    const inPackage = (i) => !filter.feed || i.sources.some((id) => sources.get(id)?.package.id === filter.feed);
-    const single = parts.filter(inPackage);
-    items = feedItems.filter(inPackage);
-    if (filter.kind) {
-      items = search([...items, ...single].filter((i) => i.kinds?.includes(filter.kind)).sort((a, b) => Math.min(timesSeen(a.url), 4) - Math.min(timesSeen(b.url), 4) || b.draw - a.draw));
-      if (items.length) return grid();
-      return nothing();
-    }
-    if (!query) items = mix(items, single);
-    if (query) {
-      items.push(...single);
-      // Finds that already sank out of the feed are still in the hauls.
-      const inFeed = new Set(feedItems.map((i) => key(i.url)));
-      items = search([...items, ...(filter.feed ? [] : saved.items.filter((i) => !inFeed.has(key(i.url))))]);
-    }
+    // Finds that already sank out of the feed are still in the hauls.
+    items = query ? search(everything()) : mix(feedItems, parts);
     if (items.length) return grid();
     if (query) return nothing();
     empty("Nothing dredged up yet.", feed.missing ? "The first run has not finished. Try again in a few minutes." : "Add sources with the plugin.");
   },
+  item() {
+    const id = decodeURIComponent(location.hash.slice("#item/".length));
+    const item = everything().find((i) => key(i.url) === id);
+    if (!item) return empty("This one already sank.", "Only salvaged things stay forever.");
+    items = similar(item);
+    head = el("div", {}, focus(item), items.length ? el("h2", { className: "similar", textContent: "Similar" }) : null);
+    grid();
+  },
   hauls() {
-    filters("hauls", saved.hauls);
-    items = search(saved.items.filter((i) => !filter.hauls || i.hauls.includes(filter.hauls)));
+    if (haulFilter && !haulNames.has(haulFilter)) haulFilter = "";
+    chips(saved.hauls);
+    items = search(saved.items.filter((i) => !haulFilter || i.hauls.includes(haulFilter)));
     if (items.length) return grid();
     if (query) return nothing();
     empty("No hauls yet.", "Salvage something from the feed, or any page with the plugin.");
   },
   sources() {
-    filters("sources", []);
     const status = (source) => {
       const report = feed.sources[source.id];
       if (!report) return el("span", { textContent: "Waiting for the next run" });
-      if (!report.ok) return el("span", { className: "failed", textContent: `Failed: ${report.error}` });
       const failed = report.failures?.length ? `, ${report.failures.length} failed` : "";
       const held = feedItems.filter((i) => i.sources.includes(source.id)).length;
+      if (!report.ok && held && /unreachable/.test(report.error)) return el("span", { textContent: `${held} in the feed. The site did not answer last time, the next pull tries again` });
+      if (!report.ok) return el("span", { className: "failed", textContent: `Failed: ${report.error}` });
       return el("span", { textContent: `${held} in the feed, ${report.found} listed on the site (${report.method})${failed}` });
     };
     $("view").replaceChildren(
@@ -369,16 +463,16 @@ const views = {
     );
   },
   log() {
-    filters("log", []);
     if (!feed.log?.length) return empty("No runs logged yet.", "The dredger pulls every three hours.");
     const reasons = { schedule: "Scheduled", change: "After a change", manual: "Started by hand" };
     $("view").replaceChildren(
+      el("p", { className: "pulled", textContent: feed.generatedAt ? `Last pulled ${ago(feed.generatedAt)}` : "" }),
       el("ol", { className: "log" }, ...feed.log.map((run) => {
         const total = run.added.reduce((sum, s) => sum + s.titles.length, 0);
         const lines = [
           total ? el("p", { textContent: `${total} new ${total === 1 ? "find" : "finds"}` }) : el("p", { className: "quiet", textContent: "Nothing new" }),
           ...run.added.map((s) => el("p", { className: "quiet", textContent: `${s.name}: ${s.titles.join(", ")}` })),
-          ...run.failed.map((s) => el("p", { className: "failed", textContent: `${s.name}: ${s.error}` })),
+          ...run.failed.map((s) => (/unreachable/.test(s.error) ? el("p", { className: "quiet", textContent: `${s.name}: did not answer, tried again at the next pull` }) : el("p", { className: "failed", textContent: `${s.name}: ${s.error}` }))),
           run.sunk && el("p", { className: "quiet", textContent: `${run.sunk} sunk` }),
         ];
         const at = new Date(run.at);
@@ -390,13 +484,16 @@ const views = {
   },
 };
 
-const currentView = () => (views[location.hash.slice(1)] ? location.hash.slice(1) : "feed");
+const currentView = () => { const name = location.hash.slice(1).split("/")[0]; return views[name] ? name : "feed"; };
 function render() {
   const view = currentView();
   for (const link of document.querySelectorAll("nav a")) {
     if (link.hash === `#${view}`) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
+  chips([]);
+  head = null;
+  detailPaint = null;
   views[view]();
 }
 
@@ -407,9 +504,6 @@ function ago(date) {
   if (minutes < 48 * 60) return `${Math.floor(minutes / 60)} h ago`;
   return `${Math.floor(minutes / 1440)} days ago`;
 }
-const showPulled = () => ($("pulled").textContent = feed.generatedAt ? `Last pulled ${ago(feed.generatedAt)}` : "");
-showPulled();
-setInterval(showPulled, 60_000);
 
 // ---------- Saving ----------
 
@@ -468,6 +562,7 @@ function applyHauls(data, item, wanted) {
       date: item.date ?? null,
       dateKind: item.dateKind ?? null,
       kinds: item.kinds ?? [],
+      look: item.look ?? null,
       savedAt: new Date().toISOString(),
     });
   }
@@ -516,7 +611,6 @@ function keep(item, wanted) {
 function ready(item, then) {
   if (repo) return then();
   if (document.documentElement.dataset.dredged) {
-    $("detail").close();
     const detail = { url: item.url, title: item.title, text: item.text, date: item.date, dateKind: item.dateKind, image: new URL(item.image, location.href).href };
     return document.dispatchEvent(new CustomEvent("dredged:salvage", { detail: JSON.stringify(detail) }));
   }
@@ -618,15 +712,33 @@ $("search").form.addEventListener("submit", (event) => {
   $("search").blur();
 });
 addEventListener("keydown", (event) => {
-  if (event.key === "/" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !$("detail").open) {
+  if (event.key === "/" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !document.querySelector("dialog[open]")) {
     event.preventDefault();
     $("search").focus();
   }
 });
 
+// The logo and "Feed" lead back to the whole feed.
+for (const link of document.querySelectorAll('.top a[href="#feed"]')) {
+  link.addEventListener("click", () => {
+    if (!query) return;
+    query = $("search").value = "";
+    if (currentView() === "feed") render();
+  });
+}
+
+history.scrollRestoration = "manual";
+let placing;
+addEventListener("scroll", () => {
+  clearTimeout(placing);
+  placing = setTimeout(() => history.replaceState({ ...history.state, y: scrollY }, ""), 150);
+}, { passive: true });
 addEventListener("hashchange", () => {
+  clearTimeout(placing);
+  const y = history.state?.y ?? 0; // only known when going back
+  history.replaceState({ ...history.state, inside: true, y }, "");
   render();
-  scrollTo(0, 0);
+  scrollTo(0, y);
 });
-addEventListener("resize", () => ["feed", "hauls"].includes(currentView()) && items.length && wanted() !== columns && grid());
+addEventListener("resize", () => ["feed", "hauls", "item"].includes(currentView()) && items.length && wanted() !== columns && grid());
 render();

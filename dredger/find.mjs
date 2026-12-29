@@ -155,7 +155,8 @@ export async function findEntries(source) {
   if (source.type === "feed") {
     const { text, url } = await getText(source.url);
     if (!looksLikeFeed(text)) throw new Error("not a feed");
-    return { method: "feed", entries: parseFeed(text, url) };
+    // Everything in the feed of an icon gallery is an icon.
+    return { method: "feed", entries: parseFeed(text, url).map((entry) => (source.kind ? { ...entry, listed: true } : entry)) };
   }
 
   let problem = null;

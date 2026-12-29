@@ -13,5 +13,5 @@ function stamp(target, files) {
   writeFileSync(at(target), text);
 }
 
-stamp("app.js", ["./extension/github.js", "./touch.js"]);
+stamp("app.js", ["./extension/github.js", "./touch.js", "./look.js"]);
 stamp("index.html", ["app.js", "style.css"]);

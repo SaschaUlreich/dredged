@@ -8,15 +8,15 @@
     <title>Dredged</title>
     <meta name="description" content="Good things from the bottom of the internet." />
     <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="style.css?v=cfbf9588" />
-    <script type="module" src="app.js?v=dc72a4fb"></script>
+    <link rel="stylesheet" href="style.css?v=8f0627da" />
+    <script type="module" src="app.js?v=eaccc8b9"></script>
   </head>
   <body>
     <header class="top">
       <h1><a href="#feed">Dredged</a></h1>
       <form class="search" role="search">
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
-        <input id="search" type="search" placeholder="Search" aria-label="Search feed and hauls" autocomplete="off" spellcheck="false" />
+        <input id="search" type="search" placeholder="Try “dark posters”" aria-label="Search feed and hauls" autocomplete="off" spellcheck="false" />
       </form>
       <nav aria-label="Main">
         <a href="#feed">Feed</a>
@@ -25,29 +25,8 @@
         <a href="#log">Log</a>
       </nav>
     </header>
-    <div class="bar">
-      <div class="filters" id="filters" role="group" aria-label="Filter"></div>
-      <a class="pulled" id="pulled" href="#log"></a>
-    </div>
-    <div class="kinds" id="kinds" role="group" aria-label="What the image shows" hidden></div>
+    <div class="filters" id="filters" role="group" aria-label="Hauls" hidden></div>
     <main id="view" aria-live="polite"></main>
-
-    <dialog id="detail" aria-labelledby="detail-title">
-      <button type="button" class="close" aria-label="Close">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" /></svg>
-      </button>
-      <img id="detail-image" alt="" referrerpolicy="no-referrer" />
-      <div class="detail-body">
-        <p class="meta" id="detail-meta"></p>
-        <h2 id="detail-title"></h2>
-        <p id="detail-text"></p>
-        <div class="actions">
-          <a class="button primary" id="detail-link" target="_blank" rel="noopener noreferrer">Open original</a>
-          <button type="button" class="button" id="detail-salvage">Salvage</button>
-          <button type="button" class="button" id="detail-haul">Choose haul</button>
-        </div>
-      </div>
-    </dialog>
 
     <dialog id="picker" class="sheet" aria-labelledby="picker-title">
       <button type="button" class="close" aria-label="Close">

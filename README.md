@@ -24,7 +24,9 @@ The log tab lists the last 80 runs: when, why, what was found and what failed.
 
 ## Single images
 
-Every project is also taken apart: captions, alt texts, file names and headings tell what an image shows. `data/kinds.json` holds the words for each kind in English and German and can be extended freely. For sources with `hero`, the first screen of the real website is photographed. The page shows these images between the projects, as filters, and in the search.
+Every project is also taken apart: captions, alt texts, file names and headings tell what an image shows. `data/kinds.json` holds the words for each kind in English and German and can be extended freely. For sources with `hero`, the first screen of the real website is photographed. The page shows these images between the projects and in the search.
+
+The dredger also measures the colours, the brightness and the edges of every image (`look.js`). `data/looks.json` turns these numbers into words, so "dark", "friendly", "minimal" or "red" can be searched, alone or with a kind: "dark posters". A click on an image shows the closest ones below it. No AI is involved.
 
 ## A source in `data/sources.json`
 

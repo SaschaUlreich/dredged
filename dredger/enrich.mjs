@@ -20,7 +20,7 @@ export function shorten(text, limit = TEXT_LIMIT) {
   return sentence > limit * 0.5 ? cut.slice(0, sentence + 1) : `${cut.slice(0, cut.lastIndexOf(" "))}…`;
 }
 
-const sameImage = (url) => url.split("?")[0];
+const sameImage = (url) => (/[?&]url=/.test(url) ? url : url.split("?")[0]); // some image servers carry the file in ?url=
 
 const metaImage = ($, base) => {
   const src = $('meta[property="og:image"],meta[property="og:image:url"],meta[name="og:image"],meta[name="twitter:image"]').first().attr("content");
