@@ -158,8 +158,10 @@ export async function findEntries(source) {
     return { method: "feed", entries: parseFeed(text, url) };
   }
 
+  let problem = null;
   const page = await getText(source.url).catch((error) => {
     if (/robots/.test(error.message)) throw error;
+    problem = error;
     return null;
   });
   if (page && looksLikeFeed(page.text)) return { method: "feed", entries: parseFeed(page.text, page.url) };
@@ -180,5 +182,7 @@ export async function findEntries(source) {
     if (sitemap) return sitemap;
   }
 
-  return fromPage(source, page);
+  const result = await fromPage(source, page);
+  if (!result.entries.length && problem) throw problem; // say why, not only that nothing was found
+  return result;
 }
