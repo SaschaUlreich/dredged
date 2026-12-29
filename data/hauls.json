@@ -3,6 +3,10 @@
     {
       "id": "posters",
       "name": "Posters"
+    },
+    {
+      "id": "logo",
+      "name": "Logo"
     }
   ],
   "items": [
@@ -17,7 +21,8 @@
       "width": 1600,
       "height": 2000,
       "hauls": [
-        "posters"
+        "posters",
+        "logo"
       ],
       "date": "2026-10-27T08:39:05.885Z",
       "dateKind": "updated",
