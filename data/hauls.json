@@ -1,23 +1,25 @@
 {
-  "hauls": [
-    {
-      "id": "posters",
-      "name": "Posters"
-    },
-    {
-      "id": "logo",
-      "name": "Logo"
-    },
-    {
-      "id": "tek",
-      "name": "TEK"
-    },
-    {
-      "id": "saved",
-      "name": "Saved"
-    }
-  ],
   "items": [
+    {
+      "id": "blackletter-burgers-and-british-eccentricity-inter",
+      "url": "https://bpando.org/2026/12/17/byron-burgers-britishness-interstate/#te-brand-identity-design-bpo-review-logo-wordmark-black.avif",
+      "title": "Blackletter, burgers and British eccentricity: Interstate gives Byron a new lease of life",
+      "text": "Byron logo wordmark in cream on black by Interstate",
+      "maker": "Interstate",
+      "site": "bpando.org",
+      "image": "https://bpando.org/wp-content/uploads/byron-interstate-brand-identity-design-bpo-review-logo-wordmark-black.avif",
+      "original": "https://bpando.org/wp-content/uploads/byron-interstate-brand-identity-design-bpo-review-logo-wordmark-black.avif",
+      "width": 2048,
+      "height": 1152,
+      "date": "2026-12-17T09:15:10.000Z",
+      "dateKind": "published",
+      "kinds": [
+        "logo"
+      ],
+      "look": "6QYICAAAAAAAAAAAAAETcwEANgCAgACAgACAgACAgAV/gFF/gUd/gQp/gAV/gDp/gT5/gQl/gACAgACAgACAgACAgAAAAAEAAAAAAQIBAAAAAAAAAFchJCcbR6g9IlBi/0YMCgoXcQAAAAAAAAAAAAAAAAAAAAAAAA==",
+      "category": "case-study",
+      "savedAt": "2026-12-30T09:49:31.121Z"
+    },
     {
       "id": "editorial-collect",
       "url": "https://bpando.org/2016/09/21/branding-collect/#06-Collect-Branding-Print-Spin-London-UK-BPO.jpg",
@@ -28,9 +30,6 @@
       "original": "https://bpando.org/wp-content/uploads/06-Collect-Branding-Print-Spin-London-UK-BPO.jpg",
       "width": 800,
       "height": 533,
-      "hauls": [
-        "saved"
-      ],
       "date": "2016-09-21T08:13:57.000Z",
       "dateKind": "published",
       "kinds": [
@@ -50,9 +49,6 @@
       "original": "https://bpando.org/wp-content/uploads/eat-dirt-branding-illustration-identity-logo-design-by-Cachete-Jack-and-Marta-Veludo-Studio-bpo-review-character-mascot.jpeg",
       "width": 800,
       "height": 534,
-      "hauls": [
-        "saved"
-      ],
       "date": "2026-02-05T17:09:01.000Z",
       "dateKind": "published",
       "kinds": [
@@ -72,10 +68,6 @@
       "original": "https://bpando.org/wp-content/uploads/4-Superkeen-anti-inflammatory-Food-Branding-Packaging-BB-Studio-BPO-Review.jpg",
       "width": 800,
       "height": 577,
-      "hauls": [
-        "logo",
-        "saved"
-      ],
       "date": "2024-10-03T08:45:41.000Z",
       "dateKind": "published",
       "kinds": [
@@ -95,9 +87,6 @@
       "original": "https://bpando.org/wp-content/uploads/fello-bold-scandinavia-logo-mascot-identity-brand-design-wordmark-typography-bpo-review-logo.jpg",
       "width": 800,
       "height": 524,
-      "hauls": [
-        "logo"
-      ],
       "date": "2026-01-29T09:15:05.000Z",
       "dateKind": "published",
       "kinds": [
@@ -117,9 +106,6 @@
       "original": "https://bpando.org/wp-content/uploads/9-Ortto-Branded-Hoodie-Design-Christopher-Doyle-Co-Australia-BPO.jpg",
       "width": 800,
       "height": 601,
-      "hauls": [
-        "tek"
-      ],
       "date": "2023-03-21T08:19:37.000Z",
       "dateKind": "published",
       "kinds": [
@@ -139,9 +125,6 @@
       "original": "https://mindsparklemag.com/storage/media/34106/conversions/hagros-logo-sheep-symbol-wool-producer-brand-identity-mindsparkle-mag-1.avif",
       "width": 800,
       "height": 559,
-      "hauls": [
-        "logo"
-      ],
       "date": "2026-12-16T23:49:00.000Z",
       "dateKind": "published",
       "kinds": [
@@ -160,9 +143,6 @@
       "original": "https://cdn.prod.website-files.com/6a06ebe2670e25b39326d4fc/6acf612136a2ea437af09f59_6a7333d0fc4407eca61653c9_tmk_plainfeld3.jpeg",
       "width": 800,
       "height": 1000,
-      "hauls": [
-        "logo"
-      ],
       "date": "2026-10-27T08:39:05.885Z",
       "dateKind": "updated",
       "kinds": [
@@ -181,9 +161,6 @@
       "original": "https://www.awwwards.com/awards/submissions/2026/10/6acff65ca13bf505322706.png",
       "width": 800,
       "height": 600,
-      "hauls": [
-        "posters"
-      ],
       "date": "2026-12-15T00:00:00.000Z",
       "dateKind": "published",
       "kinds": [],
@@ -200,9 +177,6 @@
       "original": "https://media.creativeboom.com/d7e8e48d-9912-4cd2-9c2c-34fb5f26b137/conversions/ec6fa8dfebc795548e7f5961327e423c11817209-medium.webp",
       "width": 800,
       "height": 1006,
-      "hauls": [
-        "posters"
-      ],
       "date": "2026-12-14T06:30:00.000Z",
       "dateKind": "published",
       "kinds": [],
