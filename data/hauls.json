@@ -7,10 +7,10 @@
       "text": "Synchronized creates an immersive digital portfolio for award-winning composer Michael Gatt, exploring his work, personality and creative inspirations.",
       "maker": "Synchronized",
       "site": "visuelle.co.uk",
-      "image": "https://visuelle.co.uk/wp-content/uploads/2026/11/MG_Visuelle_5.2026-11-05-19_02_44.gif",
+      "image": "data/images/michael-gatt.webp",
       "original": "https://visuelle.co.uk/wp-content/uploads/2026/11/MG_Visuelle_5.2026-11-05-19_02_44.gif",
-      "width": 1100,
-      "height": 1374,
+      "width": 800,
+      "height": 999,
       "date": "2026-11-23T20:05:30.000Z",
       "dateKind": "updated",
       "kinds": [
