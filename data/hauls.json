@@ -1,6 +1,26 @@
 {
   "items": [
     {
+      "id": "ktx",
+      "url": "https://moodley.com/en/work/ktx-branding#02_id_ktx_logo_moodley.png",
+      "title": "KTX",
+      "text": "Weißes \"KTX\" -Logo auf schwarzem Hintergrund.",
+      "maker": "moodley",
+      "site": "moodley.com",
+      "image": "https://moodley.com/img/containers/aws/work/02_id_ktx_logo_moodley.png/02b91cbc35b6805fd18bd21f655ba44a/02_id_ktx_logo_moodley.png",
+      "original": "https://moodley.com/img/containers/aws/work/02_id_ktx_logo_moodley.png/02b91cbc35b6805fd18bd21f655ba44a/02_id_ktx_logo_moodley.png",
+      "width": 1920,
+      "height": 1254,
+      "date": "2025-11-16T00:00:00.000Z",
+      "dateKind": "published",
+      "kinds": [
+        "logo"
+      ],
+      "look": "8gMFBQAAAAAAAAAAAAAMXQAAKgCAgACAgACAgACAgAGAgDeAgDGAgACAgAGAgC+AgCiAgACAgACAgACAgACAgACAgAAAAAAAAAAAAAUAAAAAAAAAAH8ZCBEVV/9QbYRezjEZChATNwAAAAAAAAAAAAAAAAAAAAAAAA==",
+      "category": "case-study",
+      "savedAt": "2026-12-31T11:49:39.277Z"
+    },
+    {
       "id": "michael-gatt",
       "url": "https://visuelle.co.uk/michael-gatt/#MG_Visuelle_5.2026-11-05-19_02_44.gif",
       "title": "Michael Gatt",
