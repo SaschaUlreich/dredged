@@ -60,7 +60,11 @@ const lightOf = (item) => (item.small ? item.small : item.preview ? address(item
 const key = (url) => url.replace(/^https?:\/\/(www\.)?/, "").replace(/[/#]+$/, "");
 let saved = { items: [] };
 const savedByUrl = new Map();
-const savedAs = (item) => savedByUrl.get(key(item.url));
+// A case study counts as one find: saving one of its images marks all of them. Only pages that
+// collect the work of many keep their images apart.
+const manyInOne = new Set(config.packages.flatMap((p) => p.sources).filter((s) => s.roundup).map((s) => key(s.url).split("/")[0]));
+const unit = (url) => (manyInOne.has(key(url).split("/")[0]) ? key(url) : key(url.split("#")[0]));
+const savedAs = (item) => savedByUrl.get(unit(item.url));
 
 // Older finds were saved with their kind in front: "Icons: …".
 const PREFIX = new RegExp(`^(${kinds.map((kind) => kind.name).join("|") || "-"}): `);
@@ -72,7 +76,7 @@ function setSaved(data) {
     }),
   };
   savedByUrl.clear();
-  for (const item of saved.items) savedByUrl.set(key(item.url), item);
+  for (const item of saved.items) savedByUrl.set(unit(item.url), item);
 }
 setSaved(firstSaved);
 
@@ -416,8 +420,26 @@ function stamp(item) {
   return el("time", { dateTime: date.toISOString(), title: `${verb} ${date.toLocaleString("de-AT", { dateStyle: "medium", timeStyle: "short" })}`, textContent: text });
 }
 
-const describe = (item) =>
-  [item.isNew && "New", item.kinds?.length && kindNames(item.kinds), item.from ? item.from.name : item.site, item.from && savedAs(item) ? "saved" : item.from && sinks(item)].filter(Boolean).join(" · ");
+// The page of a source, or of a studio wherever its work turned up.
+const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; } };
+const nameKey = (name) => fold(name).replace(/[^\p{L}\p{N}]/gu, "");
+const byLink = (maker) => `#by/${encodeURIComponent(maker)}`;
+const fromLink = (source) => (source.maker ? byLink(source.maker) : `#from/${encodeURIComponent(source.id)}`);
+// Finds that sank out of the feed only know their site.
+const sourceOf = (item) => item.from ?? [...sources.values()].find((source) => hostOf(source.url) === item.site);
+const link = (href, textContent, className = "") => el("a", { href, textContent, className, draggable: false });
+function origin(item) {
+  const source = sourceOf(item);
+  const maker = item.head?.maker;
+  const known = [
+    item.isNew && "New",
+    item.kinds?.length && kindNames(item.kinds),
+    maker && nameKey(maker) !== nameKey(source?.maker ?? source?.name ?? "") && link(byLink(maker), maker),
+    source ? link(fromLink(source), source.name) : item.site,
+    item.from && (savedAs(item) ? "saved" : sinks(item)),
+  ].filter(Boolean);
+  return el("span", {}, ...known.flatMap((part, index) => (index ? [" · ", part] : [part])));
+}
 
 let detailPaint = null;
 const pathOf = (item) => `#item/${encodeURIComponent(key(item.url))}`;
@@ -628,7 +650,7 @@ function focus(item) {
   back.innerHTML = BACK;
 
   detailPaint = () => {
-    meta.replaceChildren(el("span", { textContent: describe(now()) }), stamp(now()) ?? "");
+    meta.replaceChildren(origin(now()), stamp(now()) ?? "");
     save.paint();
   };
   // One height for the whole case study, so nothing on the page jumps from slide to slide.
@@ -855,11 +877,13 @@ function card(item) {
   }
   if (item.video) clips.observe(Object.assign(frame, { clip: item }));
   const save = saver(() => item);
+  const opener = el("button", { type: "button", className: "open", onclick: () => open(item) }, frame);
+  opener.setAttribute("aria-label", line(item.head));
   const node = el("article", { className: "card" },
-    el("button", { type: "button", className: "open", onclick: () => open(item) },
-      frame,
-      el("span", { className: "title", textContent: line(item.head), title: item.title }),
-    ),
+    opener,
+    el("div", { className: "caption" },
+      el("span", { className: "title", textContent: line({ ...item.head, maker: null }), title: item.title, onclick: () => open(item) }),
+      item.head.maker && link(byLink(item.head.maker), item.head.maker, "by")),
     el("div", { className: "tools" }, save.node),
   );
   save.paint();
@@ -993,10 +1017,13 @@ function reading(item) {
   const save = saver(() => item);
   const frame = el("span", { className: "frame" }, el("img", { src: item.light ?? item.image, alt: "", loading: "lazy", decoding: "async", draggable: false }));
   frame.firstChild.onerror = () => frame.remove();
-  const meta = el("span", { className: "meta" }, [item.isNew && "New", item.from.name, minutes(item)].filter(Boolean).join(" · "), stamp(item));
+  const meta = el("div", { className: "meta" },
+    el("span", {}, item.isNew ? "New · " : "", link(fromLink(item.from), item.from.name), minutes(item) && ` · ${minutes(item)}`), stamp(item));
+  const outside = { href: web(item.url), target: "_blank", rel: "noopener noreferrer", draggable: false };
   const node = el("article", { className: "card read" },
-    el("a", { className: "open", href: web(item.url), target: "_blank", rel: "noopener noreferrer", draggable: false },
-      el("span", { className: "words" }, meta, el("strong", { textContent: item.title }), el("span", { className: "teaser", textContent: item.text })), frame),
+    el("div", { className: "words" }, meta,
+      el("a", { className: "open", ...outside }, el("strong", { textContent: item.title }), el("span", { className: "teaser", textContent: item.text }))),
+    el("a", { ...outside, tabIndex: -1, ariaHidden: "true" }, frame),
     el("div", { className: "tools" }, save.node));
   save.paint();
   cards.set(node, { item, paint: save.paint });
@@ -1010,6 +1037,60 @@ function list() {
   const board = el("div", { className: "reads" }, ...items.map(reading));
   holdable(board);
   $("view").replaceChildren(board, el("div", { className: "more" }));
+}
+
+// ---------- Pages of sources and studios ----------
+
+let banner = null; // stands above the grid
+const some = (count, name) => count && `${count} ${name}${count === 1 ? "" : "s"}`;
+
+// Collections of one site lead to each other: BP&O Logotypes, BP&O Posters, …
+function relatives(source) {
+  const start = source.id.split("-")[0];
+  const near = (other) => hostOf(other.url) === hostOf(source.url) || [other, source].some(({ url }) => hostOf(url) === "feeds.feedburner.com");
+  const list = [...sources.values()].filter((other) => other.id.split("-")[0] === start && near(other));
+  if (list.length < 2) return null;
+  const root = list.find((other) => list.every(({ name }) => name.startsWith(other.name)))?.name;
+  const strip = el("nav", { className: "relatives" }, ...list.map((other) => {
+    const node = link(fromLink(other), root && other.name !== root ? other.name.slice(root.length).trim() : other.name);
+    if (other === source) node.setAttribute("aria-current", "page");
+    return node;
+  }));
+  strip.setAttribute("aria-label", "More from this site");
+  glide(strip);
+  return strip;
+}
+
+function profile(name, belongs, source) {
+  const inFeed = new Set(drawn.map((item) => key(item.url)));
+  const projects = [...drawn, ...saved.items.filter((item) => !inFeed.has(key(item.url)))].filter(belongs)
+    .sort((a, b) => (written(b) ?? "").localeCompare(written(a) ?? ""));
+  const shown = new Set(projects.map(picture));
+  // The images follow their projects, each one only once.
+  const order = new Map(projects.map((item, index) => [pageOf(item), index]));
+  const images = parts.filter(belongs)
+    .sort((a, b) => (order.get(pageOf(a)) ?? 1e4) - (order.get(pageOf(b)) ?? 1e4))
+    .filter((item) => !source?.kind || item.kinds?.includes(source.kind)) // a collection of logos shows logos only
+    .filter((item) => !shown.has(picture(item)) && shown.add(picture(item)));
+  if (!projects.length && !images.length) return empty("Nothing here at the moment.", "The finds of this source have sunk, or it has not been pulled yet.");
+
+  const back = el("button", { type: "button", className: "back", onclick: () => (history.state?.inside ? history.back() : (location.hash = "#feed")) });
+  back.setAttribute("aria-label", "Back");
+  back.innerHTML = BACK;
+  const texts = projects.filter(isArticle).length;
+  // A feed has an address of its own, its first entry knows the real one.
+  const site = source && (hostOf(source.url) === "feeds.feedburner.com" ? null : source.url);
+  const place = site && (source.kind ? site : new URL(site).origin);
+  banner = el("header", { className: currentView() === "by" ? "profile own" : "profile" },
+    el("h2", { textContent: name }),
+    el("p", { textContent: [some(projects.length - texts, "project"), some(texts, "article"), some(images.length, projects.length ? "more image" : "image")].filter(Boolean).join(" · ") }),
+    el("div", { className: "actions" }, back, place && el("a", { className: "button", href: place, target: "_blank", rel: "noopener noreferrer", textContent: hostOf(place) })),
+    source && !source.maker && relatives(source));
+  items = search([...projects, ...images]);
+  grid();
+  const current = banner.querySelector("[aria-current]");
+  if (current) current.parentNode.scrollLeft = current.offsetLeft - current.parentNode.offsetLeft - 40;
+  if (!items.length) $("view").append(el("p", { className: "empty" }, `Nothing here fits "${query}".`));
 }
 
 let shownQuery = "";
@@ -1049,6 +1130,7 @@ function grid() {
   };
   fill(place + innerHeight * 3);
   $("view").replaceChildren(board, more);
+  if (banner) $("view").prepend(banner);
   if (head) settle();
   addMore = () => fill(scrollY + innerHeight * 5);
   watch(more);
@@ -1133,7 +1215,20 @@ function paintTheme() {
 night.addEventListener("change", paintTheme);
 paintTheme();
 
+const argument = () => decodeURIComponent(location.hash.split("/").slice(1).join("/"));
 const views = {
+  from() {
+    const source = sources.get(argument());
+    if (!source) return empty("This source is gone.", "It was paused or removed.");
+    profile(source.name, (item) => (item.sources ?? []).includes(source.id), source);
+  },
+  by() {
+    const wantedName = nameKey(argument());
+    const makes = (item) => item.head?.maker && nameKey(item.head.maker) === wantedName;
+    const source = [...sources.values()].find((s) => s.maker && nameKey(s.maker) === wantedName);
+    const name = source?.maker ?? drawn.find(makes)?.head.maker ?? argument();
+    profile(name, makes, source);
+  },
   feed() {
     // Finds that already sank out of the feed are still in the haul.
     items = query ? search(everything()) : mix(feedItems, seenParts);
@@ -1292,7 +1387,7 @@ const currentView = () => { const name = location.hash.slice(1).split("/")[0]; r
 function render(fill = null) {
   const view = currentView();
   for (const link of document.querySelectorAll(".dock a")) {
-    if (link.hash === `#${{ item: "feed", sources: "settings", log: "settings" }[view] ?? view}`) link.setAttribute("aria-current", "page");
+    if (link.hash === `#${{ item: "feed", from: "feed", by: "feed", sources: "settings", log: "settings" }[view] ?? view}`) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
   rest();
@@ -1300,7 +1395,7 @@ function render(fill = null) {
   document.body.classList.toggle("start", view === "feed" && !query); // with the big wordmark
   wordmark();
   slideBy = () => {};
-  head = null;
+  head = banner = null;
   detailPaint = null;
   addMore = () => {};
   if (fill) fill();
@@ -1342,13 +1437,23 @@ function repaint() {
   detailPaint?.();
 }
 
-// Puts an item into the haul or takes it out.
-function applySave(data, item, on) {
+// Puts an item into the haul or takes it out, with everything else saved from the same case
+// study. In the haul itself only the one card goes. Returns what was taken out, for undoing.
+function applySave(data, item, { on, single, back }) {
   delete data.hauls; // there were several boards once
   for (const it of data.items) delete it.hauls;
-  const old = data.items.find((i) => key(i.url) === key(item.url));
-  if (!on) data.items = data.items.filter((i) => i !== old);
-  if (!on || old) return;
+  if (back) {
+    const here = new Set(data.items.map((i) => key(i.url)));
+    data.items.unshift(...back.filter((i) => !here.has(key(i.url))).map((i) => ({ ...i, image: i.original ?? i.image })));
+    return [];
+  }
+  const same = single ? (i) => key(i.url) === key(item.url) : (i) => unit(i.url) === unit(item.url);
+  if (!on) {
+    const gone = data.items.filter(same);
+    data.items = data.items.filter((i) => !same(i));
+    return gone;
+  }
+  if (data.items.some(same)) return [];
   const image = new URL(item.original && /^https?:/.test(item.original) ? item.original : item.image, location.href).href;
   data.items.unshift({
     id: unique(slug(item.title), data.items.map((i) => i.id)),
@@ -1369,15 +1474,16 @@ function applySave(data, item, on) {
     ...(item.video && { video: item.video, bytes: item.bytes }),
     savedAt: new Date().toISOString(),
   });
+  return [];
 }
 
 let queue = Promise.resolve();
 let waiting = 0;
 
-function keep(item, on) {
+function keep(item, on, { single = !on && currentView() === "hauls", undo = null } = {}) {
   // Shown at once, written in the background, one after the other.
   const local = structuredClone(saved);
-  applySave(local, item, on);
+  const gone = { shown: applySave(local, item, { on, single, back: undo?.shown }), written: [] };
   setSaved(local);
   repaint();
   if (currentView() === "hauls") render();
@@ -1387,7 +1493,7 @@ function keep(item, on) {
     let written;
     await repo.commit(async (read) => {
       written = await read("data/hauls.json");
-      applySave(written, item, on);
+      gone.written = applySave(written, item, { on, single, back: undo?.written });
       return {
         message: on ? `Salvaged: ${short(item.title, 68)}\n\nSource: ${item.url};` : `Thrown back: ${short(item.title, 65)}\n\nRemoved from the haul: ${item.url};`,
         files: [{ path: "data/hauls.json", json: written }],
@@ -1399,10 +1505,10 @@ function keep(item, on) {
     if (current) setSaved(current);
     repaint();
     if (currentView() === "hauls") render();
-    toast(`Not saved. ${error.message}`, "Try again", () => keep(item, on));
+    toast(`Not saved. ${error.message}`, "Try again", () => keep(item, on, { single, undo }));
   }).finally(() => waiting--);
 
-  toast(on ? "Saved" : "Removed", "Undo", () => keep(item, !on));
+  toast(on ? "Saved" : "Removed", "Undo", () => keep(item, !on, on ? { single: true } : { undo: gone }));
 }
 
 // Without a token the plugin can take over on the desktop.
@@ -1456,7 +1562,7 @@ $("search").addEventListener("input", () => {
   clearTimeout(typing);
   typing = setTimeout(() => {
     query = $("search").value.trim();
-    if (["feed", "reads", "hauls"].includes(currentView())) {
+    if (["feed", "reads", "hauls", "from", "by"].includes(currentView())) {
       render();
       scrollTo(0, 0);
     } else if (query) location.hash = "#feed";
@@ -1514,7 +1620,7 @@ if (asApp) {
     document.body.classList.toggle("armed", pull >= FAR);
   };
   addEventListener("touchstart", (event) => {
-    from = scrollY <= 0 && event.touches.length === 1 && !event.target.closest(".slider,.siblings,.dock,dialog") ? event.touches[0].clientY : null;
+    from = scrollY <= 0 && event.touches.length === 1 && !event.target.closest(".slider,.siblings,.relatives,.dock,dialog") ? event.touches[0].clientY : null;
   }, { passive: true });
   addEventListener("touchmove", (event) => {
     if (from === null) return;
@@ -1550,14 +1656,14 @@ let resumeFeed = false;
 
 function keepView(id, view) {
   kept.delete(id);
-  if (!["feed", "reads", "hauls", "item"].includes(view) || !cards.size && view !== "item") return;
+  if (!["feed", "reads", "hauls", "item", "from", "by"].includes(view) || !cards.size && view !== "item") return;
   rest();
-  kept.set(id, { view, nodes: [...$("view").childNodes], cards, items, head, columns, addMore, detailPaint, slideBy, settle, revision, query: shownQuery, width: innerWidth, y: leftAt });
+  kept.set(id, { view, nodes: [...$("view").childNodes], cards, items, head, banner, columns, addMore, detailPaint, slideBy, settle, revision, query: shownQuery, width: innerWidth, y: leftAt });
   while (kept.size > KEPT) kept.delete(kept.keys().next().value);
 }
 function bringBack(old) {
   render(() => {
-    ({ cards, items, head, columns, addMore, detailPaint, slideBy, settle } = old);
+    ({ cards, items, head, banner, columns, addMore, detailPaint, slideBy, settle } = old);
     $("view").replaceChildren(...old.nodes);
   });
   shownQuery = query = $("search").value = old.query;
@@ -1595,6 +1701,7 @@ addEventListener("hashchange", () => {
   // Boards that changed in the meantime are shown anew, at the same place.
   const same = old && old.width === innerWidth && (old.view !== "hauls" || old.revision === revision);
   if (same) return bringBack(old);
+  if (["from", "by"].includes(shownView)) query = $("search").value = ""; // a page of its own starts whole
   if (old || places[step]) query = $("search").value = old?.query ?? places[step].q;
   place = y;
   render();
@@ -1602,5 +1709,5 @@ addEventListener("hashchange", () => {
   scrollTo(0, y);
 });
 addEventListener("resize", () => currentView() === "item" && settle());
-addEventListener("resize", () => ["feed", "hauls", "item"].includes(currentView()) && items.length && wanted() !== columns && grid());
+addEventListener("resize", () => ["feed", "hauls", "item", "from", "by"].includes(currentView()) && items.length && wanted() !== columns && grid());
 render();

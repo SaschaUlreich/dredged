@@ -103,8 +103,15 @@ main { padding: 0 var(--edge) calc(110px + env(safe-area-inset-bottom)); }
 .mouse .card:hover .tools, .card:has(:focus-visible) .tools { display: flex; }
 .card .frame { position: relative; display: block; background: var(--water); border-radius: var(--radius); overflow: hidden; }
 .card img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.card .title { display: block; margin-top: 5px; font-size: 13px; font-weight: 600; line-height: 18px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.open:hover .title { text-decoration: underline; text-decoration-thickness: var(--stroke); text-underline-offset: 3px; }
+/* One line: a long title gives way, so the name after the dot stays readable. */
+.caption { display: flex; margin-top: 5px; font-size: 13px; font-weight: 600; line-height: 18px; white-space: nowrap; }
+.caption > * { overflow: hidden; text-overflow: ellipsis; }
+.title { flex: 0 1 auto; min-width: 0; cursor: pointer; }
+.by { flex: none; max-width: 60%; color: inherit; text-decoration: none; }
+.by::before { content: "\00a0·\00a0"; }
+.meta a { color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-decoration-thickness: var(--stroke); text-underline-offset: 3px; }
+.meta a:hover { color: var(--ink); text-decoration-color: currentColor; }
+.open:hover + .caption .title, .title:hover, .by:hover { text-decoration: underline; text-decoration-thickness: var(--stroke); text-underline-offset: 3px; }
 .meta { display: flex; justify-content: space-between; gap: 10px; margin: 2px 0 0; color: var(--soft); font-size: 11px; }
 .meta time { flex: none; font-variant-numeric: tabular-nums; }
 .pin { position: absolute; left: 10px; top: 10px; padding: 5px 10px; color: var(--on-signal); background: var(--signal); border-radius: 99px; font-size: 13px; font-weight: 650; }
@@ -146,8 +153,9 @@ body:has(.reads) { --pane: color-mix(in srgb, var(--ground) 82%, transparent); }
 .reads { max-width: 900px; margin: 0 auto; }
 .read { border-top: var(--stroke) solid var(--line); }
 .read:first-child { border-top: 0; }
-.read .open { display: grid; grid-template-columns: minmax(0, 1fr) 176px; gap: 28px; align-items: start; padding: 24px 0; color: inherit; text-decoration: none; }
-.read .words { display: grid; gap: 8px; }
+.read { display: grid; grid-template-columns: minmax(0, 1fr) 176px; gap: 28px; align-items: start; padding: 24px 0; }
+.read .words, .read .open { display: grid; gap: 8px; }
+.read .open { color: inherit; text-decoration: none; }
 .read .meta { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--soft); }
 .read strong { font-size: clamp(21px, 2.5vw, 32px); font-weight: 650; line-height: 1.14; letter-spacing: -0.025em; text-wrap: balance; overflow-wrap: anywhere; }
 .read .teaser { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 62ch; font-size: 16px; line-height: 1.45; color: var(--soft); }
@@ -155,6 +163,16 @@ body:has(.reads) { --pane: color-mix(in srgb, var(--ground) 82%, transparent); }
 .read .open:visited strong { color: var(--soft); }
 .mouse .read .open:hover strong { text-decoration: underline; text-decoration-thickness: var(--stroke); text-underline-offset: 4px; }
 .read .tools { top: 32px; }
+
+.profile { margin: 8px 0 26px; }
+.profile h2 { margin: 0; font-size: clamp(38px, 7.5vw, 104px); font-weight: 700; line-height: 0.98; letter-spacing: -0.045em; text-wrap: balance; overflow-wrap: anywhere; }
+.profile.own ~ .grid .by { display: none; } /* the name is the headline already */
+.profile p { margin: 12px 0 0; color: var(--soft); }
+.profile .actions { align-items: center; margin-top: 16px; }
+.relatives { display: flex; gap: 6px; margin-top: 18px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-user-select: none; user-select: none; }
+.relatives a { flex: none; padding: 6px 13px; color: inherit; border: var(--stroke) solid var(--line); border-radius: 99px; font-size: 14px; font-weight: 600; text-decoration: none; }
+.relatives a:hover { border-color: var(--ink); }
+.relatives a[aria-current] { color: var(--ground); background: var(--ink); border-color: var(--ink); }
 
 .settings { max-width: 560px; }
 .settings ul { margin: 0; padding: 0; list-style: none; border-top: var(--stroke) solid var(--line); }
@@ -249,12 +267,12 @@ dialog .close { position: absolute; top: 12px; right: 12px; padding: 10px; line-
   html:not(.app) .focus-body .back { display: none; }
   .focus-body h2 { font-size: 21px; }
   :root { --gap: 6px; }
-  .card .title { font-size: 12px; }
+  .caption { font-size: 12px; }
   .sources li, .log > li { grid-template-columns: 1fr; }
   .dock { gap: 2px; }
   .dock nav { padding-right: 2px; }
   .dock nav a { min-width: 51px; padding: 5px 1px 4px; }
-  .read .open { grid-template-columns: minmax(0, 1fr) 84px; gap: 14px; padding: 18px 0; }
+  .read { grid-template-columns: minmax(0, 1fr) 84px; gap: 14px; padding: 18px 0; }
   .read .teaser { font-size: 14px; }
   .read .frame { aspect-ratio: 1; margin-top: 24px; }
   /* While typing the field needs the room of the tabs. */

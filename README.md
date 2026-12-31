@@ -57,6 +57,10 @@ Each device needs the token once, the page asks for it on the first save. With a
 
 Articles (category `article`) have their own tab instead of a place in the feed. Case studies with 500 words or more are shown in both. The dredger counts the words of a page, never stores the text; the reading time assumes 220 words a minute.
 
+## Pages of sources and studios
+
+Every source and studio named below an item leads to a page with all its finds: `#from/<source id>` for sources, `#by/<name>` for studios, wherever their work turned up. Collections of the same site are linked with each other.
+
 ## Captions
 
 `headline.js` turns titles and teasers into short captions such as "Graze Brand · Studio Nari" with plain rules. When the text does not say who made it, nobody is named; when no name is found, the title stays.
