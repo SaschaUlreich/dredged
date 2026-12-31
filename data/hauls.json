@@ -1,6 +1,26 @@
 {
   "items": [
     {
+      "id": "byron",
+      "url": "https://bpando.org/2026/12/17/byron-burgers-britishness-interstate/#logo",
+      "title": "Byron",
+      "text": "Interstate's rebrand of British burger chain Byron: a Blackletter logo, rich blue palette, four typefaces and Fletcher Sibthorp illustrations.",
+      "maker": "Interstate",
+      "site": "bpando.org",
+      "image": "https://bpando.org/wp-content/uploads/byron-interstate-brand-identity-design-bpo-review-logo-wordmark-black.avif",
+      "original": "https://bpando.org/wp-content/uploads/byron-interstate-brand-identity-design-bpo-review-logo-wordmark-black.avif",
+      "width": 2048,
+      "height": 1152,
+      "date": "2026-12-17T09:15:10.000Z",
+      "dateKind": "published",
+      "kinds": [
+        "logo"
+      ],
+      "look": "6QYICAAAAAAAAAAAAAETcwEANgCAgACAgACAgACAgAV/gFF/gUd/gQp/gAV/gDp/gT5/gQl/gACAgACAgACAgACAgAAAAAEAAAAAAQIBAAAAAAAAAFchJCcbR6g9IlBi/0YMCgoXcQAAAAAAAAAAAAAAAAAAAAAAAA==",
+      "category": "case-study",
+      "savedAt": "2026-12-31T20:41:55.174Z"
+    },
+    {
       "id": "ktx-2",
       "url": "https://moodley.com/en/work/ktx-branding#03_id_ktx_logo_moodley.png",
       "title": "KTX",
