@@ -516,6 +516,57 @@ function saver(itemNow) {
   return { node, paint };
 }
 
+// Touch and trackpad scroll a strip by themselves. The mouse gets to pull it, with a run-out.
+// Returns a function that tells when it was last moved by hand.
+function glide(strip) {
+  let moved = -Infinity;
+  let grip = null;
+  let frame = 0;
+  let pulledAlong = false;
+  const byHand = () => (moved = performance.now());
+  strip.addEventListener("wheel", (event) => { cancelAnimationFrame(frame); if (event.deltaX) byHand(); }, { passive: true });
+  strip.addEventListener("touchmove", byHand, { passive: true });
+  strip.addEventListener("pointerdown", (event) => {
+    cancelAnimationFrame(frame);
+    pulledAlong = false;
+    if (event.pointerType === "mouse" && !event.button) grip = { x: event.clientX, from: strip.scrollLeft, on: false, trail: [] };
+  });
+  strip.addEventListener("pointermove", (event) => {
+    if (!grip) return;
+    if (!event.buttons) return void (grip = null); // let go outside the window
+    const way = event.clientX - grip.x;
+    if (!grip.on && Math.abs(way) < 5) return;
+    if (!grip.on) strip.setPointerCapture(event.pointerId);
+    grip.on = pulledAlong = true;
+    grip.trail = [...grip.trail.filter(([time]) => event.timeStamp - time < 80), [event.timeStamp, event.clientX]];
+    strip.scrollTo({ left: grip.from - way, behavior: "instant" });
+    byHand();
+  });
+  const drop = (event) => {
+    const trail = grip?.on ? grip.trail.filter(([time]) => event.timeStamp - time < 80) : [];
+    grip = null;
+    if (trail.length < 2 || still.matches) return;
+    let speed = (trail[0][1] - trail.at(-1)[1]) / Math.max(1, trail.at(-1)[0] - trail[0][0]); // px per ms
+    let left = strip.scrollLeft;
+    let last = performance.now();
+    const roll = (time) => {
+      const step = Math.min(40, Math.max(0, time - last));
+      last = time;
+      left += speed * step;
+      speed *= Math.exp(-step / 325);
+      strip.scrollTo({ left, behavior: "instant" });
+      byHand();
+      if (Math.abs(speed) > 0.02 && left > 0 && left < strip.scrollWidth - strip.clientWidth) frame = requestAnimationFrame(roll);
+    };
+    frame = requestAnimationFrame(roll);
+  };
+  strip.addEventListener("pointerup", drop);
+  strip.addEventListener("pointercancel", drop);
+  // Letting go after pulling is no click on a thumbnail.
+  strip.addEventListener("click", (event) => { if (pulledAlong && event.detail) { event.preventDefault(); event.stopPropagation(); } }, { capture: true });
+  return () => moved;
+}
+
 const BACK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3L2.5 8 7 13M2.5 8h11" /></svg>';
 function focus(item) {
   const button = (className, textContent, onclick) => el("button", { type: "button", className, textContent, onclick });
@@ -562,7 +613,7 @@ function focus(item) {
   const arrows = slides.length > 1 ? [arrow(-1, "Previous image", "M10 3L5 8l5 5"), arrow(1, "Next image", "M6 3l5 5-5 5")] : [];
   const slider = el("div", { className: "slider" }, track, ...arrows, slides.length > 1 && count);
   const thumbs = slides.map((slide, index) => {
-    const image = el("img", { alt: slide.title, loading: "lazy", referrerPolicy: "no-referrer", src: slide.light ?? slide.image });
+    const image = el("img", { alt: slide.title, loading: "lazy", decoding: "async", draggable: false, referrerPolicy: "no-referrer", src: slide.light ?? slide.image });
     return el("button", { type: "button", title: slide.title, onclick: () => go(index) }, image);
   });
 
@@ -588,6 +639,17 @@ function focus(item) {
     slider.style.height = `${Math.round(Math.min(slider.clientWidth * stage, innerHeight * 0.76))}px`;
   };
   const strip = el("div", { className: "siblings" }, ...thumbs);
+  const stripMoved = glide(strip);
+  const mark = (index) => thumbs.forEach((thumb, i) => thumb.setAttribute("aria-current", i === index));
+  // The strip follows the slider, but only to a thumbnail that is out of sight, and never
+  // while someone is moving the strip themselves.
+  const follow = (behavior = still.matches ? "auto" : "smooth") => {
+    const { offsetLeft, offsetWidth } = thumbs[current];
+    const left = offsetLeft - strip.offsetLeft;
+    const seen = left >= strip.scrollLeft && left + offsetWidth <= strip.scrollLeft + strip.clientWidth;
+    if (seen || performance.now() - stripMoved() < 1200) return;
+    strip.scrollTo({ left: left - (strip.clientWidth - offsetWidth) / 2, behavior });
+  };
   const body = el("div", { className: "focus-body" });
   const show = () => {
     const slide = now();
@@ -597,7 +659,7 @@ function focus(item) {
     original.href = web(slide.url);
     count.textContent = `${current + 1}/${slides.length}`;
     tags.replaceChildren(...tagsOf(slide).map((name) => button("", name, () => searchFor(name))));
-    thumbs.forEach((thumb, index) => thumb.setAttribute("aria-current", index === current));
+    mark(current);
     for (const [index, arrowNode] of arrows.entries()) arrowNode.disabled = index ? current === slides.length - 1 : current === 0;
     // Only the slide in view plays.
     [...track.children].forEach((node, index) => {
@@ -609,8 +671,7 @@ function focus(item) {
     detailPaint();
     // The text below never gets shorter, otherwise everything under it would move.
     if (body.isConnected) body.style.minHeight = `${body.offsetHeight}px`;
-    const thumb = thumbs[current];
-    strip.scrollTo({ left: thumb.offsetLeft - strip.offsetLeft - (strip.clientWidth - thumb.offsetWidth) / 2, behavior: "instant" });
+    if (strip.isConnected) follow();
     for (const index of [current, current + 1, current - 1, current + 2]) load(index);
   };
 
@@ -639,6 +700,7 @@ function focus(item) {
     aim = Math.min(slides.length - 1, Math.max(0, index));
     start();
     count.textContent = `${aim + 1}/${slides.length}`;
+    mark(aim);
     put(aim, 0, still.matches ? 0 : ms);
     clearTimeout(timer);
     timer = setTimeout(settled, still.matches ? 0 : ms + 20);
@@ -726,6 +788,7 @@ function focus(item) {
     if (slider.clientWidth === width && !again) return; // only the address bar moved
     width = slider.clientWidth;
     fit();
+    if (strip.isConnected) follow("instant");
     put(current);
     track.children[current].querySelector("video")?.play().catch(() => {});
   };
@@ -1451,7 +1514,7 @@ if (asApp) {
     document.body.classList.toggle("armed", pull >= FAR);
   };
   addEventListener("touchstart", (event) => {
-    from = scrollY <= 0 && event.touches.length === 1 && !event.target.closest(".slider,.dock,dialog") ? event.touches[0].clientY : null;
+    from = scrollY <= 0 && event.touches.length === 1 && !event.target.closest(".slider,.siblings,.dock,dialog") ? event.touches[0].clientY : null;
   }, { passive: true });
   addEventListener("touchmove", (event) => {
     if (from === null) return;
