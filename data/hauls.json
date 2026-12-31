@@ -1,6 +1,26 @@
 {
   "items": [
     {
+      "id": "ktx-2",
+      "url": "https://moodley.com/en/work/ktx-branding#03_id_ktx_logo_moodley.png",
+      "title": "KTX",
+      "text": "moodley develops a new naming, a clear brand strategy, and a precise design language for KTX – creating a unified and powerful automotive player.",
+      "maker": "moodley",
+      "site": "moodley.com",
+      "image": "https://moodley.com/img/containers/aws/work/03_id_ktx_logo_moodley.png/3020571b9aa21ad3ad9051b89ce2a3d6/03_id_ktx_logo_moodley.png",
+      "original": "https://moodley.com/img/containers/aws/work/03_id_ktx_logo_moodley.png/3020571b9aa21ad3ad9051b89ce2a3d6/03_id_ktx_logo_moodley.png",
+      "width": 1920,
+      "height": 1255,
+      "date": "2025-11-16T00:00:00.000Z",
+      "dateKind": "published",
+      "kinds": [
+        "logo"
+      ],
+      "look": "EAUG5AAAAAAAAAAAAADebgAAL++AgO+AgO+AgO+AgNqAgLSAgLSAgOSAgNiAgMSAgMWAgOSAgO+AgO+AgO+AgO+AgAABBgIBAAAADSUAAAABBAIBAPYlChsZfP8wWWcpi18UEgsqigAAAAAAAAAAAAAAAAAAAAAAAA==",
+      "category": "case-study",
+      "savedAt": "2026-12-31T20:41:45.712Z"
+    },
+    {
       "id": "ktx",
       "url": "https://moodley.com/en/work/ktx-branding#02_id_ktx_logo_moodley.png",
       "title": "KTX",
